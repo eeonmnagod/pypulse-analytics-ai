@@ -1,0 +1,26 @@
+# Compiled binaries & packaged releases (attached to GitHub Releases)
+dist/
+windows/staging/
+windows/DataAnalyticsAI.exe
+windows/*.log
+
+# Android build artifacts & local SDK paths
+android/.gradle/
+android/.idea/
+android/local.properties
+android/app/build/
+android/app/.cxx/
+android/build/
+*.apk
+*.aab
+
+# Third-party llama.cpp clone (shallow-cloned at tag b13791 during build)
+third_party/
+
+# Runtime user workspaces & downloaded GGUF models
+models/
+outputs/
+*.gguf
+*.part
+__pycache__/
+*.pyc
