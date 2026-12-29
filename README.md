@@ -6,11 +6,14 @@ Offline, local open-weights **Data Analytics & Scientific Computing AI Agent** b
 
 ---
 
-## Deliverables (`dist/`)
+## Downloads (Direct GitHub Links)
 
-- **Windows Installer**: `dist/DataAnalyticsAI-Windows-Setup.exe`
-- **Windows Portable Bundle**: `dist/DataAnalyticsAI-Windows-x64.zip`
-- **Android APK**: `dist/PyPulseAnalyticsAI-android.apk`
+- **Windows Installer (`DataAnalyticsAI-Windows-Setup.exe`, 75 MB)**:
+  https://github.com/eeonmnagod/pypulse-analytics-ai/raw/releases/downloads/DataAnalyticsAI-Windows-Setup.exe
+- **Android APK (`PyPulseAnalyticsAI-android.apk`, 71 MB — ARM64, Android 8.0+)**:
+  https://github.com/eeonmnagod/pypulse-analytics-ai/raw/releases/downloads/PyPulseAnalyticsAI-android.apk
+
+*(Local builds in `dist/` also include the portable `DataAnalyticsAI-Windows-x64.zip`, or run `./windows/build_windows.sh` to regenerate it.)*
 
 ---
 
