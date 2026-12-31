@@ -3,6 +3,10 @@ dist/
 windows/staging/
 windows/DataAnalyticsAI.exe
 windows/*.log
+linux/staging/
+linux/deb_staging/
+linux/pypulse-analytics-ai
+linux/*.log
 
 # Android build artifacts & local SDK paths
 android/.gradle/

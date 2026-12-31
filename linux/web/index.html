@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PyPulse Analytics AI — Offline Data Science & Computing Agent</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">Py</div>
+        <div>
+          <div class="brand-title">PyPulse Analytics AI</div>
+          <div class="brand-sub">Offline Open-Weights Coding &amp; Python Data Sandbox</div>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <div id="enginePill" class="status-pill status-stopped">
+          <span class="dot"></span>
+          <span id="engineStatusText">Checking engine...</span>
+        </div>
+        <button id="openModelHubBtn" class="btn btn-primary">Model Hub</button>
+        <button id="shutdownBtn" class="btn btn-ghost" title="Stop local model server and exit">Quit</button>
+      </div>
+    </header>
+
+    <div id="missingPkgsBanner" class="msg msg-system hidden" style="margin:8px 12px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;border-radius:8px;padding:8px 12px;">
+      <span id="missingPkgsText"></span>
+      <button id="recheckPkgsBtn" class="btn btn-xs btn-secondary">Re-check</button>
+    </div>
+
+    <div class="main-grid">
+      <aside class="sidebar">
+        <section class="panel">
+          <div class="panel-title">Local Model Engine</div>
+          <label class="field-label" for="engineMode">Backend Mode</label>
+          <select id="engineMode" class="input">
+            <option value="llama_cpp">Built-in llama.cpp (GGUF)</option>
+            <option value="ollama">Local Ollama (127.0.0.1:11434)</option>
+            <option value="custom">Custom OpenAI-Compatible URL</option>
+          </select>
+
+          <div id="llamaSelectorWrap">
+            <label class="field-label" for="ggufSelect">Downloaded GGUF Model</label>
+            <div class="row-gap">
+              <select id="ggufSelect" class="input"></select>
+              <button id="loadGgufBtn" class="btn btn-secondary">Load</button>
+            </div>
+          </div>
+
+          <div id="ollamaSelectorWrap" class="hidden">
+            <label class="field-label" for="ollamaSelect">Ollama Model</label>
+            <select id="ollamaSelect" class="input"></select>
+          </div>
+
+          <div id="customUrlWrap" class="hidden">
+            <label class="field-label" for="customUrlInput">Endpoint Base URL</label>
+            <input id="customUrlInput" class="input" type="text" placeholder="http://127.0.0.1:1234" />
+            <label class="field-label" for="customModelInput">Model ID</label>
+            <input id="customModelInput" class="input" type="text" placeholder="qwen2.5-coder-7b-instruct" />
+          </div>
+        </section>
+
+        <section class="panel flex-grow">
+          <div class="panel-header-row">
+            <div class="panel-title">Workspace Datasets</div>
+            <label class="btn btn-xs btn-secondary upload-btn">
+              + Upload
+              <input id="datasetUploadInput" type="file" accept=".csv,.tsv,.json,.xlsx,.xls" hidden />
+            </label>
+          </div>
+          <div id="datasetDropZone" class="drop-zone">Drop CSV, JSON, or XLSX here</div>
+          <div id="datasetList" class="dataset-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-title">Starter Tasks</div>
+          <div class="starter-list">
+            <button class="starter-btn" data-prompt="Perform exploratory data analysis on the selected dataset: summarize columns, missing values, distributions, and plot the top 2 insights.">EDA &amp; Summary Charts</button>
+            <button class="starter-btn" data-prompt="Compute correlations across numeric variables, fit a linear regression predicting the key metric, print R^2 and RMSE, and plot actual vs predicted.">Regression &amp; Model Fit</button>
+            <button class="starter-btn" data-prompt="Detect statistical anomalies (z-score > 2.5 or IQR outliers), list anomalous rows, and plot the series highlighting anomalies in red.">Outlier &amp; Anomaly Plot</button>
+          </div>
+        </section>
+      </aside>
+
+      <main class="chat-pane">
+        <div id="chatMessages" class="chat-messages">
+          <div class="msg msg-system">
+            <strong>Ready for offline data analytics on Linux.</strong>
+            Select a dataset on the left, load a pre-trained open-weights model in <em>Model Hub</em> (or connect Ollama), and describe your analysis. Generated Python runs locally in your Python 3 <code>numpy</code> / <code>pandas</code> / <code>matplotlib</code> / <code>scikit-learn</code> sandbox.
+          </div>
+        </div>
+
+        <div class="chat-composer">
+          <div class="composer-options">
+            <label class="toggle"><input id="autoRunToggle" type="checkbox" checked /> Auto-run code</label>
+            <label class="toggle"><input id="autoFixToggle" type="checkbox" checked /> Auto-fix tracebacks</label>
+            <span id="activeDatasetsBadge" class="muted-note"></span>
+          </div>
+          <div class="composer-row">
+            <textarea id="promptInput" rows="3" placeholder="Ask for analysis, regressions, aggregations, or matplotlib charts... (Ctrl+Enter to send)"></textarea>
+            <div class="composer-actions">
+              <button id="sendBtn" class="btn btn-primary">Send</button>
+              <button id="stopBtn" class="btn btn-ghost hidden">Stop</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <section class="sandbox-pane">
+        <div class="sandbox-header">
+          <div class="panel-title">Python Analytics Sandbox</div>
+          <div class="row-gap">
+            <button id="runEditorBtn" class="btn btn-primary btn-sm">Run Python</button>
+            <button id="downloadPyBtn" class="btn btn-secondary btn-sm">Save .py</button>
+          </div>
+        </div>
+
+        <textarea id="codeEditor" class="code-editor" spellcheck="false">import pandas as pd
+import matplotlib.pyplot as plt
+
+df = pd.read_csv("retail_sales.csv")
+print(df.groupby("region")[["units_sold", "revenue", "profit"]].sum())
+
+ax = df.groupby("month")["revenue"].sum().plot(kind="bar", figsize=(7, 4), title="Monthly Revenue")
+ax.set_ylabel("Revenue ($)")
+plt.tight_layout()
+plt.show()
+</textarea>
+
+        <div class="output-tabs">
+          <button class="tab-btn active" data-tab="charts">Charts (<span id="chartCount">0</span>)</button>
+          <button class="tab-btn" data-tab="console">Console</button>
+          <button class="tab-btn" data-tab="schema">Dataset Schema</button>
+        </div>
+
+        <div id="tab-charts" class="tab-panel active">
+          <div id="chartsGallery" class="charts-gallery empty-hint">Run Python or ask the AI agent to generate plots.</div>
+        </div>
+        <div id="tab-console" class="tab-panel">
+          <pre id="consoleOutput" class="console-pre">No execution yet. Click "Run Python" to test the bundled analytics runtime.</pre>
+        </div>
+        <div id="tab-schema" class="tab-panel">
+          <div id="schemaPreview" class="schema-preview empty-hint">Click any dataset on the left to inspect columns, stats, and rows.</div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Model Hub Modal -->
+  <div id="modelHubModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>Open-Weights Model Hub</h2>
+          <p class="muted-note">Download pre-trained open-weights Qwen2.5-Coder GGUF models from Hugging Face for offline local execution.</p>
+        </div>
+        <button id="closeModelHubBtn" class="btn btn-ghost">Close</button>
+      </div>
+      <div id="downloadProgressWrap" class="dl-progress hidden">
+        <div class="row-between">
+          <span id="dlTitle">Downloading...</span>
+          <button id="cancelDlBtn" class="btn btn-xs btn-ghost">Cancel</button>
+        </div>
+        <div class="progress-track"><div id="dlBar" class="progress-fill"></div></div>
+        <div id="dlStats" class="muted-note">0%</div>
+      </div>
+      <div id="modelCatalogList" class="catalog-list"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
