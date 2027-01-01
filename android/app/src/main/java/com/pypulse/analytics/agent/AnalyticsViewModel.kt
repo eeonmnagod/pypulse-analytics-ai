@@ -16,6 +16,9 @@ import com.pypulse.analytics.llm.LlamaBridge
 import com.pypulse.analytics.llm.MobileModelSpec
 import com.pypulse.analytics.llm.ModelCatalog
 import com.pypulse.analytics.llm.ModelDownloader
+import com.pypulse.analytics.ota.DEFAULT_OTA_MANIFEST_URL
+import com.pypulse.analytics.ota.OtaState
+import com.pypulse.analytics.ota.OtaUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +58,7 @@ data class AppUiState(
     val lanModelName: String = "qwen2.5-coder:7b",
     val localModels: List<LocalModelFile> = emptyList(),
     val downloadProgress: DownloadProgress = DownloadProgress(),
+    val otaState: OtaState = OtaState(),
     val datasets: List<DatasetFile> = emptyList(),
     val selectedDatasets: Set<String> = emptySet(),
     val inspectedSchema: DatasetSchema? = null,
@@ -67,10 +71,9 @@ data class AppUiState(
     val isGenerating: Boolean = false,
     val autoRun: Boolean = true,
     val autoFix: Boolean = true,
-    val editorCode: String = """import pandas as pd
-import matplotlib.pyplot as plt
+    val editorCode: String = """import matplotlib.pyplot as plt
 
-df = pd.read_csv("retail_sales.csv")
+df = load_dataset("retail_sales.csv")
 print(df.groupby("region")[["units_sold", "revenue", "profit"]].sum())
 
 ax = df.groupby("month")["revenue"].sum().plot(kind="bar", title="Monthly Revenue")
@@ -86,14 +89,31 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     private val datasetManager = DatasetManager(application)
     private val pythonSandbox = PythonSandbox(datasetManager)
     private val nativeLibDir: String = application.applicationInfo.nativeLibraryDir
+    private val otaPrefs = application.getSharedPreferences("pypulse_ota", android.content.Context.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     private var downloadJob: Job? = null
+    private var otaDownloadJob: Job? = null
     private var generationJob: Job? = null
 
     init {
+        val (curVer, curCode) = OtaUpdater.getInstalledVersion(application)
+        val autoCheck = otaPrefs.getBoolean("autoCheck", true)
+        val autoDownload = otaPrefs.getBoolean("autoDownload", false)
+        val manifestUrl = otaPrefs.getString("manifestUrl", DEFAULT_OTA_MANIFEST_URL) ?: DEFAULT_OTA_MANIFEST_URL
+        _uiState.update {
+            it.copy(
+                otaState = OtaState(
+                    currentVersion = curVer,
+                    currentVersionCode = curCode,
+                    autoCheck = autoCheck,
+                    autoDownload = autoDownload,
+                    manifestUrl = manifestUrl
+                )
+            )
+        }
         viewModelScope.launch {
             datasetManager.seedSamplesIfNeeded()
             refreshDatasets()
@@ -101,6 +121,9 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.value.datasets.firstOrNull()?.let { first ->
                 _uiState.update { it.copy(selectedDatasets = setOf(first.name)) }
                 inspectDataset(first.name)
+            }
+            if (autoCheck) {
+                checkForUpdates()
             }
         }
     }
@@ -393,6 +416,150 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                 userPrompt = userPrompt
             )
         }
+
+    fun checkForUpdates() {
+        val current = _uiState.value.otaState
+        if (current.status == "checking" || current.status == "downloading") return
+        viewModelScope.launch {
+            _uiState.update { it.copy(otaState = it.otaState.copy(status = "checking", error = null, message = null)) }
+            OtaUpdater.fetchLatestAsset(current.manifestUrl)
+                .onSuccess { asset ->
+                    if (asset.versionCode > current.currentVersionCode) {
+                        _uiState.update {
+                            it.copy(
+                                otaState = it.otaState.copy(
+                                    status = "available",
+                                    latest = asset,
+                                    error = null,
+                                    message = "Update v${asset.version} is available (current: v${current.currentVersion})."
+                                )
+                            )
+                        }
+                        if (current.autoDownload) {
+                            downloadUpdate()
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                otaState = it.otaState.copy(
+                                    status = "up_to_date",
+                                    latest = asset,
+                                    error = null,
+                                    message = "You are on the latest version (v${current.currentVersion})."
+                                )
+                            )
+                        }
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            otaState = it.otaState.copy(
+                                status = "error",
+                                error = err.message ?: "Update check failed"
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun downloadUpdate() {
+        val asset = _uiState.value.otaState.latest ?: return
+        if (otaDownloadJob?.isActive == true) return
+        otaDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    otaState = it.otaState.copy(
+                        status = "downloading",
+                        downloadedBytes = 0L,
+                        totalBytes = asset.sizeBytes,
+                        percent = 0,
+                        error = null,
+                        message = "Downloading v${asset.version}..."
+                    )
+                )
+            }
+            OtaUpdater.downloadAndVerifyApk(getApplication(), asset) { dl, total, pct ->
+                _uiState.update {
+                    it.copy(
+                        otaState = it.otaState.copy(
+                            downloadedBytes = dl,
+                            totalBytes = total,
+                            percent = pct
+                        )
+                    )
+                }
+            }.onSuccess { file ->
+                _uiState.update {
+                    it.copy(
+                        otaState = it.otaState.copy(
+                            status = "ready",
+                            apkPath = file.absolutePath,
+                            percent = 100,
+                            error = null,
+                            message = "v${asset.version} downloaded and SHA-256 verified. Tap Install."
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        otaState = it.otaState.copy(
+                            status = "error",
+                            error = err.message ?: "Download failed"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelOtaDownload() {
+        otaDownloadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                otaState = it.otaState.copy(
+                    status = if (it.otaState.latest != null) "available" else "idle",
+                    message = "Download cancelled."
+                )
+            )
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val path = _uiState.value.otaState.apkPath ?: return
+        val file = File(path)
+        if (!file.exists()) {
+            _uiState.update { it.copy(otaState = it.otaState.copy(status = "error", error = "Update APK file missing.")) }
+            return
+        }
+        OtaUpdater.launchApkInstaller(getApplication(), file)
+            .onSuccess { msg ->
+                _uiState.update { it.copy(otaState = it.otaState.copy(message = msg, error = null)) }
+            }
+            .onFailure { err ->
+                _uiState.update { it.copy(otaState = it.otaState.copy(error = err.message ?: "Installer launch failed")) }
+            }
+    }
+
+    fun saveOtaPrefs(autoCheck: Boolean, autoDownload: Boolean, manifestUrl: String) {
+        val cleanUrl = manifestUrl.trim().ifEmpty { DEFAULT_OTA_MANIFEST_URL }
+        otaPrefs.edit()
+            .putBoolean("autoCheck", autoCheck)
+            .putBoolean("autoDownload", autoDownload)
+            .putString("manifestUrl", cleanUrl)
+            .apply()
+        _uiState.update {
+            it.copy(
+                otaState = it.otaState.copy(
+                    autoCheck = autoCheck,
+                    autoDownload = autoDownload,
+                    manifestUrl = cleanUrl
+                )
+            )
+        }
+    }
 
     private fun updateAssistantMessage(id: String, text: String, blocks: List<String>) {
         _uiState.update { st ->

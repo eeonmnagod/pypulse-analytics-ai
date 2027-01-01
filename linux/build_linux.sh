@@ -58,7 +58,7 @@ tar -C staging -czf ../dist/PyPulseAnalyticsAI-Linux-x64.tar.gz \
 ls -lh ../dist/PyPulseAnalyticsAI-Linux-x64.tar.gz
 
 echo "[5/5] Building Debian/Ubuntu .deb package..."
-PKG_VER="1.0.0"
+PKG_VER="1.1.0"
 DEB_DIR="deb_staging"
 mkdir -p "$DEB_DIR/DEBIAN" \
   "$DEB_DIR/opt/pypulse-analytics-ai" \

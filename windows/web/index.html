@@ -22,6 +22,7 @@
           <span id="engineStatusText">Checking engine...</span>
         </div>
         <button id="openModelHubBtn" class="btn btn-primary">Model Hub</button>
+        <button id="openOtaBtn" class="btn btn-secondary">Updates <span id="otaBadge" class="badge hidden">New</span></button>
         <button id="shutdownBtn" class="btn btn-ghost" title="Stop local model server and exit">Quit</button>
       </div>
     </header>
@@ -167,6 +168,60 @@ plt.show()
     </div>
   </div>
 
+  <!-- OTA Updates Modal -->
+  <div id="otaModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>GitHub OTA Updates</h2>
+          <p class="muted-note">Check, download (SHA-256 verified), and install updates directly from GitHub.</p>
+        </div>
+        <button id="closeOtaBtn" class="btn btn-ghost">Close</button>
+      </div>
+      <div class="panel" style="margin-bottom:12px;">
+        <div class="row-between" style="margin-bottom:6px;">
+          <div><strong>Current Version:</strong> <span id="otaCurVer">v1.1.0</span> (<span id="otaInstallMode">-</span>)</div>
+          <span id="otaStateBadge" class="badge">idle</span>
+        </div>
+        <div id="otaStatusMsg" class="muted-note" style="margin-bottom:6px;">Not checked yet.</div>
+        <div id="otaLastChecked" class="muted-note" style="font-size:11px;"></div>
+        <div id="otaNotesWrap" class="hidden" style="margin-top:8px;">
+          <strong style="font-size:12px;">Release Notes:</strong>
+          <div id="otaNotesText" class="muted-note" style="white-space:pre-wrap;margin-top:4px;"></div>
+        </div>
+        <div id="otaManualWrap" class="hidden" style="margin-top:8px;">
+          <strong style="font-size:12px;">Manual Upgrade Command:</strong>
+          <pre id="otaManualCmd" class="console-pre" style="margin-top:4px;"></pre>
+        </div>
+        <div id="otaProgressWrap" class="dl-progress hidden" style="margin-top:10px;margin-bottom:0;">
+          <div class="row-between">
+            <span id="otaDlTitle">Downloading update...</span>
+            <button id="otaCancelBtn" class="btn btn-xs btn-ghost">Cancel</button>
+          </div>
+          <div class="progress-track"><div id="otaDlBar" class="progress-fill"></div></div>
+          <div id="otaDlStats" class="muted-note">0%</div>
+        </div>
+        <div class="row-gap" style="margin-top:10px;flex-wrap:wrap;">
+          <button id="otaCheckBtn" class="btn btn-secondary btn-sm">Check Now</button>
+          <button id="otaDownloadBtn" class="btn btn-primary btn-sm hidden">Download Update</button>
+          <button id="otaApplyBtn" class="btn btn-primary btn-sm hidden">Install &amp; Restart</button>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Auto-Update Settings</div>
+        <label class="toggle" style="display:flex;margin-bottom:8px;"><input id="otaAutoCheck" type="checkbox" checked /> Automatically check GitHub on startup</label>
+        <label class="toggle" style="display:flex;margin-bottom:8px;"><input id="otaAutoDownload" type="checkbox" /> Automatically download updates when available</label>
+        <label class="field-label" for="otaManifestUrl">OTA Manifest URL</label>
+        <input id="otaManifestUrl" class="input" type="text" />
+        <div style="margin-top:8px;">
+          <button id="otaSaveCfgBtn" class="btn btn-secondary btn-sm">Save Settings</button>
+          <span id="otaCfgSaved" class="muted-note" style="margin-left:8px;"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="/app.js"></script>
+  <script src="/ota.js"></script>
 </body>
 </html>

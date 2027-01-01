@@ -23,13 +23,17 @@ SetCompressor /SOLID lzma
 
 Section "Install"
   SetOutPath "$INSTDIR"
+  SetOverwrite on
   File "staging\${EXE_NAME}"
   File /r "staging\engine"
   File /r "staging\runtime"
+  SetOverwrite off
   File /r "staging\workspace"
+  SetOverwrite on
 
   CreateDirectory "$INSTDIR\models"
   CreateDirectory "$INSTDIR\outputs"
+  CreateDirectory "$INSTDIR\updates"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${EXE_NAME}"

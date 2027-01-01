@@ -126,6 +126,9 @@ type AppServer struct {
 	missingPackages []string
 	dlState         DownloadState
 	dlCancel        context.CancelFunc
+	otaConfig       OTAConfig
+	otaStatus       OTAStatus
+	otaCancel       context.CancelFunc
 	httpClient      *http.Client
 	shutdownCh      chan struct{}
 	shutdownOnce    sync.Once
@@ -215,6 +218,7 @@ func NewAppServer(installDir string, dataDir string) (*AppServer, error) {
 		httpClient:      &http.Client{Timeout: 5 * time.Second},
 		shutdownCh:      make(chan struct{}),
 	}
+	s.initOTA()
 	return s, nil
 }
 
@@ -1258,6 +1262,12 @@ func (s *AppServer) Router() http.Handler {
 	mux.HandleFunc("/api/execute", s.handleExecute)
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/shutdown", s.handleShutdown)
+	mux.HandleFunc("/api/ota/status", s.handleOTAStatus)
+	mux.HandleFunc("/api/ota/config", s.handleOTAConfig)
+	mux.HandleFunc("/api/ota/check", s.handleOTACheck)
+	mux.HandleFunc("/api/ota/download", s.handleOTADownload)
+	mux.HandleFunc("/api/ota/cancel", s.handleOTACancel)
+	mux.HandleFunc("/api/ota/apply", s.handleOTAApply)
 
 	mux.Handle("/outputs/", http.StripPrefix("/outputs/", http.FileServer(http.Dir(s.outputsDir))))
 	mux.Handle("/workspace/", http.StripPrefix("/workspace/", http.FileServer(http.Dir(s.workspaceDir))))
@@ -1318,6 +1328,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize server: %v", err)
 	}
+	srv.startAutoOTACheck()
 
 	// Auto-load first available .gguf model in models/ in background
 	go func() {
