@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "channel": "stable",
+  "updatedAt": "2027-01-01T18:42:32Z",
+  "platforms": {
+    "windows": {
+      "version": "1.1.0",
+      "versionCode": 2,
+      "fileName": "DataAnalyticsAI-Windows-Setup.exe",
+      "url": "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/83406d9b94b8927163d4e2431d24049792320e09/downloads/DataAnalyticsAI-Windows-Setup.exe",
+      "sizeBytes": 78093449,
+      "sha256": "e531eb794d674f39f4d322fee6929f988d7eb2f558f7b3dac8b192bc3d79221d",
+      "notes": "Added GitHub OTA auto-update (SHA-256 verified) across Windows, Linux, and Android, plus smart dataset header detection, KeyError diagnostics, New Chat, and dataset delete."
+    },
+    "linux_deb": {
+      "version": "1.1.0",
+      "versionCode": 2,
+      "fileName": "pypulse-analytics-ai_1.1.0_amd64.deb",
+      "url": "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/83406d9b94b8927163d4e2431d24049792320e09/downloads/pypulse-analytics-ai_1.1.0_amd64.deb",
+      "sizeBytes": 8437180,
+      "sha256": "bc9b165f7007240313b5a259f7277351c50723583b9306f50c5543aa65bf7dc3",
+      "notes": "Added GitHub OTA auto-update (SHA-256 verified) across Windows, Linux, and Android, plus smart dataset header detection, KeyError diagnostics, New Chat, and dataset delete."
+    },
+    "linux_tar": {
+      "version": "1.1.0",
+      "versionCode": 2,
+      "fileName": "PyPulseAnalyticsAI-Linux-x64.tar.gz",
+      "url": "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/83406d9b94b8927163d4e2431d24049792320e09/downloads/PyPulseAnalyticsAI-Linux-x64.tar.gz",
+      "sizeBytes": 10459663,
+      "sha256": "d2f2d07f2e648704f20ca225a2f0377e267cb82b0754c2aa52310d91fb553c9c",
+      "notes": "Added GitHub OTA auto-update (SHA-256 verified) across Windows, Linux, and Android, plus smart dataset header detection, KeyError diagnostics, New Chat, and dataset delete."
+    },
+    "android": {
+      "version": "1.1.0",
+      "versionCode": 2,
+      "fileName": "PyPulseAnalyticsAI-android.apk",
+      "url": "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/83406d9b94b8927163d4e2431d24049792320e09/downloads/PyPulseAnalyticsAI-android.apk",
+      "sizeBytes": 74171807,
+      "sha256": "dddfa53833f78fdf0b848a7f3fece2cf24d5a5e5383cb8dd06b3700f893c0a9f",
+      "notes": "Added GitHub OTA auto-update (SHA-256 verified) across Windows, Linux, and Android, plus smart dataset header detection, KeyError diagnostics, New Chat, and dataset delete."
+    }
+  }
+}
