@@ -85,6 +85,7 @@ import java.io.File
 fun AnalyticsAppScreen(viewModel: AnalyticsViewModel) {
     val state by viewModel.uiState.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showOtaDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -99,7 +100,7 @@ fun AnalyticsAppScreen(viewModel: AnalyticsViewModel) {
                             state.modelLoading -> "Loading model..."
                             state.backend == InferenceBackend.LAN_ENDPOINT -> "LAN: ${state.lanModelName}"
                             state.activeModelName != null -> "On-Device: ${state.activeModelName}"
-                            else -> "No model loaded (open Models tab)"
+                            else -> "v${state.otaState.currentVersion} • No model loaded"
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val dotColor = if (state.activeModelName != null || state.backend == InferenceBackend.LAN_ENDPOINT)
@@ -109,6 +110,19 @@ fun AnalyticsAppScreen(viewModel: AnalyticsViewModel) {
                             Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                },
+                actions = {
+                    val hasUpdate = state.otaState.status == "available" || state.otaState.status == "ready"
+                    OutlinedButton(onClick = { showOtaDialog = true }) {
+                        if (hasUpdate) {
+                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF22C55E)))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Update", fontSize = 11.sp)
+                        } else {
+                            Text("OTA", fontSize = 11.sp)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                 }
             )
         },
@@ -158,6 +172,10 @@ fun AnalyticsAppScreen(viewModel: AnalyticsViewModel) {
                 3 -> ModelsTab(viewModel = viewModel)
             }
         }
+    }
+
+    if (showOtaDialog) {
+        OtaUpdateDialog(viewModel = viewModel, onDismiss = { showOtaDialog = false })
     }
 }
 
@@ -677,3 +695,91 @@ private fun ModelsTab(viewModel: AnalyticsViewModel) {
         }
     }
 }
+
+@Composable
+private fun OtaUpdateDialog(viewModel: AnalyticsViewModel, onDismiss: () -> Unit) {
+    val state by viewModel.uiState.collectAsState()
+    val ota = state.otaState
+    var autoCheck by remember(ota.autoCheck) { mutableStateOf(ota.autoCheck) }
+    var autoDownload by remember(ota.autoDownload) { mutableStateOf(ota.autoDownload) }
+    var manifestUrl by remember(ota.manifestUrl) { mutableStateOf(ota.manifestUrl) }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("GitHub OTA Updates", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Current: v${ota.currentVersion} (code ${ota.currentVersionCode}) • Status: ${ota.status}",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ota.message?.let { Text(it, fontSize = 13.sp) }
+                ota.error?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+                ota.latest?.takeIf { it.notes.isNotBlank() }?.let { asset ->
+                    Text(
+                        "v${asset.version}: ${asset.notes}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                if (ota.status == "downloading") {
+                    LinearProgressIndicator(
+                        progress = { (ota.percent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("${ota.percent}% (${ota.downloadedBytes / (1024 * 1024)} MB)", fontSize = 11.sp)
+                    OutlinedButton(onClick = viewModel::cancelOtaDownload) { Text("Cancel Download") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = viewModel::checkForUpdates,
+                        enabled = ota.status != "checking" && ota.status != "downloading"
+                    ) {
+                        Text("Check Now")
+                    }
+                    if (ota.status == "available") {
+                        Button(onClick = viewModel::downloadUpdate) { Text("Download") }
+                    }
+                    if (ota.status == "ready") {
+                        Button(onClick = viewModel::installDownloadedUpdate) { Text("Install APK") }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Auto-check on startup", fontSize = 12.sp)
+                    Switch(checked = autoCheck, onCheckedChange = { autoCheck = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Auto-download updates", fontSize = 12.sp)
+                    Switch(checked = autoDownload, onCheckedChange = { autoDownload = it })
+                }
+                OutlinedTextField(
+                    value = manifestUrl,
+                    onValueChange = { manifestUrl = it },
+                    label = { Text("Manifest URL") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedButton(onClick = { viewModel.saveOtaPrefs(autoCheck, autoDownload, manifestUrl) }) {
+                    Text("Save OTA Settings")
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
+}
+

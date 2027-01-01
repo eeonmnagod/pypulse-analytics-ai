@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=PyPulse Analytics AI
+GenericName=Data Analytics AI Agent
+Comment=Offline open-weights Python data analytics & scientific computing AI agent
+Exec=/usr/bin/pypulse-analytics-ai
+Icon=pypulse-analytics-ai
+Terminal=false
+Type=Application
+Categories=Development;Science;Education;DataVisualization;
+Keywords=python;data;analytics;ai;llm;pandas;matplotlib;
+StartupNotify=true
