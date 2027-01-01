@@ -559,40 +559,66 @@ func (s *AppServer) executePython(code string) ExecResult {
 	}
 }
 
+func (s *AppServer) formatSchemaSummary(datasetNames []string) string {
+	var sb strings.Builder
+	if len(datasetNames) == 0 {
+		return "No datasets are currently selected. You can still generate synthetic data or pure numpy/scipy/matplotlib computing scripts.\n"
+	}
+	sb.WriteString("Selected Datasets in Workspace:\n")
+	for _, name := range datasetNames {
+		info, err := s.inspectDataset(name)
+		if err != nil {
+			sb.WriteString(fmt.Sprintf("- %s (schema unavailable: %v)\n", name, err))
+			continue
+		}
+		rows, _ := info["rows"]
+		cols, _ := info["cols"]
+		hdrRow, _ := info["headerRow"]
+		sheetName, _ := info["sheetName"].(string)
+		metaParts := []string{fmt.Sprintf("%v rows x %v cols", rows, cols)}
+		if hdrNum, ok := hdrRow.(float64); ok && hdrNum > 0 {
+			metaParts = append(metaParts, fmt.Sprintf("headerRow=%d (metadata rows above skipped automatically by load_dataset)", int(hdrNum)))
+		}
+		if sheetName != "" {
+			metaParts = append(metaParts, fmt.Sprintf("sheet=%q", sheetName))
+		}
+		sb.WriteString(fmt.Sprintf("- %s (%s)\n", name, strings.Join(metaParts, ", ")))
+		sb.WriteString(fmt.Sprintf("  Load with: df = load_dataset(%q)\n", name))
+		if colList, ok := info["columns"].([]any); ok && len(colList) > 0 {
+			var exactNames []string
+			var details []string
+			for _, rawCol := range colList {
+				cm, ok := rawCol.(map[string]any)
+				if !ok {
+					continue
+				}
+				cName, _ := cm["name"].(string)
+				cType, _ := cm["dtype"].(string)
+				exactNames = append(exactNames, fmt.Sprintf("%q", cName))
+				sampleStr := ""
+				if samps, ok := cm["samples"].([]any); ok && len(samps) > 0 {
+					sampleStr = fmt.Sprintf(", ex=%q", fmt.Sprintf("%v", samps[0]))
+				}
+				details = append(details, fmt.Sprintf("%q (%s%s)", cName, cType, sampleStr))
+			}
+			sb.WriteString(fmt.Sprintf("  Exact columns (case-sensitive): [%s]\n", strings.Join(exactNames, ", ")))
+			sb.WriteString(fmt.Sprintf("  Details: %s\n", strings.Join(details, "; ")))
+		}
+	}
+	return sb.String()
+}
+
 func (s *AppServer) buildSystemPrompt(datasetNames []string) string {
 	var sb strings.Builder
 	sb.WriteString("You are PyPulse Analytics AI, an expert offline Python Data Analytics & Scientific Computing coding agent running locally on Linux.\n")
 	sb.WriteString("Your job is to write clean, accurate, immediately executable Python 3 code using pandas, numpy, matplotlib, scipy, and scikit-learn.\n")
 	sb.WriteString("Rules:\n")
 	sb.WriteString("1. Put runnable Python code inside a single ```python ... ``` code block whenever data analysis, computation, ML, or visualization is requested.\n")
-	sb.WriteString("2. Load datasets directly by relative filename from the current working directory (for example: pd.read_csv('retail_sales.csv')).\n")
+	sb.WriteString("2. ALWAYS load selected datasets using the built-in helper `df = load_dataset('<filename>')` so encodings, delimiters, metadata banner rows, and whitespace in column names are handled automatically.\n")
 	sb.WriteString("3. Always call plt.show() when creating matplotlib charts so the sandbox automatically captures and displays them. Use plt.tight_layout() and clear titles/axis labels.\n")
 	sb.WriteString("4. Print concise numeric tables, summary statistics, and key findings to stdout.\n")
-	sb.WriteString("5. Never invent columns or fake outputs. Only reference columns listed in the dataset schemas below.\n\n")
-
-	if len(datasetNames) == 0 {
-		if entries, err := os.ReadDir(s.workspaceDir); err == nil {
-			for _, e := range entries {
-				if !e.IsDir() {
-					datasetNames = append(datasetNames, e.Name())
-				}
-			}
-		}
-	}
-	if len(datasetNames) > 0 {
-		sb.WriteString("Available Datasets in Workspace:\n")
-		for _, name := range datasetNames {
-			info, err := s.inspectDataset(name)
-			if err != nil {
-				sb.WriteString(fmt.Sprintf("- %s (schema unavailable: %v)\n", name, err))
-				continue
-			}
-			b, _ := json.Marshal(info)
-			sb.WriteString(fmt.Sprintf("- %s: %s\n", name, string(b)))
-		}
-	} else {
-		sb.WriteString("No datasets are currently uploaded in the workspace. You can still generate synthetic data or pure numpy/scipy/matplotlib computing scripts.\n")
-	}
+	sb.WriteString("5. NEVER invent column names. Copy column names verbatim from the exact column list below.\n\n")
+	sb.WriteString(s.formatSchemaSummary(datasetNames))
 	return sb.String()
 }
 
@@ -1178,14 +1204,15 @@ func (s *AppServer) handleChat(w http.ResponseWriter, r *http.Request) {
 		sendSSE(w, flusher, "execution", map[string]any{"code": code, "result": execRes, "attempt": 1})
 
 		if req.AutoFix && execRes.ExitCode != 0 {
+			schemaSummary := s.formatSchemaSummary(req.SelectedDatasets)
 			for attempt := 2; attempt <= 3 && execRes.ExitCode != 0; attempt++ {
 				sendSSE(w, flusher, "fix_start", map[string]any{"attempt": attempt, "stderr": execRes.Stderr})
 				convo = append(convo, ChatMsg{Role: "assistant", Content: reply})
 				convo = append(convo, ChatMsg{
 					Role: "user",
 					Content: fmt.Sprintf(
-						"The Python code failed with exit code %d.\nError:\n```\n%s\n```\nFix the bug and provide the complete corrected script in a single ```python ... ``` block.",
-						execRes.ExitCode, execRes.Stderr,
+						"The Python code failed with exit code %d.\nError:\n```\n%s\n```\n%s\nFix the bug (load files via `load_dataset('<filename>')` and use ONLY exact column names shown above) and provide the complete corrected script in a single ```python ... ``` block.",
+						execRes.ExitCode, execRes.Stderr, schemaSummary,
 					),
 				})
 				reply, err = s.streamCompletion(r.Context(), endpoint, req.ModelName, convo, 0.15, func(tok string) {

@@ -166,4 +166,13 @@ func TestServerDatasetAndSandboxExecution(t *testing.T) {
 	if !strings.Contains(sseText, "fix_start") || !strings.Contains(sseText, "FIXED_OK") {
 		t.Fatalf("expected auto-fix loop to execute and succeed, got:\n%s", sseText)
 	}
+
+	// 6. Verify prompt builder respects empty selection and advertises load_dataset()
+	emptyPrompt := srv.buildSystemPrompt([]string{})
+	if strings.Contains(emptyPrompt, "retail_sales.csv") || !strings.Contains(emptyPrompt, "No datasets are currently selected") {
+		t.Fatalf("expected empty dataset selection not to dump workspace files, got:\n%s", emptyPrompt)
+	}
+	if !strings.Contains(emptyPrompt, "load_dataset(") {
+		t.Fatalf("expected load_dataset() instruction in system prompt, got:\n%s", emptyPrompt)
+	}
 }

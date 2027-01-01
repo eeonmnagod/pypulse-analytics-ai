@@ -1,6 +1,7 @@
 const state = {
   datasets: [],
   selectedDatasets: new Set(),
+  datasetsInitialized: false,
   messages: [],
   catalog: [],
   ollamaModels: [],
@@ -192,9 +193,14 @@ async function refreshDatasets() {
   const res = await fetch("/api/datasets");
   const data = await res.json();
   state.datasets = data.datasets || [];
-  if (state.selectedDatasets.size === 0 && state.datasets.length > 0) {
+  const validNames = new Set(state.datasets.map((d) => d.name));
+  for (const existing of [...state.selectedDatasets]) {
+    if (!validNames.has(existing)) state.selectedDatasets.delete(existing);
+  }
+  if (!state.datasetsInitialized && state.selectedDatasets.size === 0 && state.datasets.length > 0) {
     state.selectedDatasets.add(state.datasets[0].name);
   }
+  state.datasetsInitialized = true;
 
   const list = el("datasetList");
   list.innerHTML = "";
@@ -207,7 +213,10 @@ async function refreshDatasets() {
         <input type="checkbox" ${checked} data-ds-check="${escapeHtml(ds.name)}" />
         <span class="dataset-name" data-ds-inspect="${escapeHtml(ds.name)}" title="Inspect schema">${escapeHtml(ds.name)}</span>
       </div>
-      <span class="dataset-size">${formatBytes(ds.sizeBytes)}</span>
+      <div class="row-gap">
+        <span class="dataset-size">${formatBytes(ds.sizeBytes)}</span>
+        <button class="btn btn-xs btn-ghost" data-ds-del="${escapeHtml(ds.name)}" title="Delete dataset">&times;</button>
+      </div>
     `;
     list.appendChild(row);
   }
@@ -223,6 +232,18 @@ async function refreshDatasets() {
 
   list.querySelectorAll("[data-ds-inspect]").forEach((sp) => {
     sp.addEventListener("click", () => inspectDataset(sp.getAttribute("data-ds-inspect")));
+  });
+
+  list.querySelectorAll("[data-ds-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.getAttribute("data-ds-del");
+      if (!confirm(`Remove dataset "${name}" from workspace?`)) return;
+      const dRes = await fetch(`/api/datasets?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (dRes.ok) {
+        state.selectedDatasets.delete(name);
+        await refreshDatasets();
+      }
+    });
   });
   updateActiveDatasetBadge();
 }
@@ -243,6 +264,10 @@ async function inspectDataset(name) {
     el("schemaPreview").innerHTML = `<div class="muted-note">Failed: ${escapeHtml(info.error || "Unknown error")}</div>`;
     return;
   }
+  const metaNotes = [];
+  if (info.sheetName) metaNotes.push(`sheet: <code>${escapeHtml(info.sheetName)}</code>`);
+  if (info.headerRow > 0) metaNotes.push(`auto-detected header row ${info.headerRow + 1} (skipped ${info.headerRow} metadata row(s))`);
+  const metaHtml = metaNotes.length ? `<div class="muted-note" style="margin-top:4px;">${metaNotes.join(" &bull; ")}</div>` : "";
   const colsHtml = (info.columns || [])
     .map((c) => `<tr><td><strong>${escapeHtml(c.name)}</strong></td><td>${escapeHtml(c.dtype)}</td><td>${c.nulls}</td><td>${escapeHtml((c.samples || []).join(", "))}</td></tr>`)
     .join("");
@@ -253,6 +278,7 @@ async function inspectDataset(name) {
 
   el("schemaPreview").innerHTML = `
     <div><strong>${escapeHtml(info.fileName)}</strong> — ${info.rows} rows &times; ${info.cols} columns</div>
+    ${metaHtml}
     <table><thead><tr><th>Column</th><th>Type</th><th>Nulls</th><th>Samples</th></tr></thead><tbody>${colsHtml}</tbody></table>
     <div style="margin-top:10px;"><strong>Sample Rows</strong></div>
     <div style="overflow-x:auto;"><table><thead><tr>${previewHeaders}</tr></thead><tbody>${previewRows}</tbody></table></div>
@@ -368,7 +394,9 @@ async function sendMessage() {
   userDiv.textContent = prompt;
   chat.appendChild(userDiv);
 
+  const userMsgIdx = state.messages.length;
   state.messages.push({ role: "user", content: prompt });
+  let turnAssistantIdx = -1;
 
   let assistantDiv = document.createElement("div");
   assistantDiv.className = "msg msg-assistant";
@@ -406,6 +434,7 @@ async function sendMessage() {
 
     if (!res.ok) {
       const errData = await res.json();
+      state.messages.splice(userMsgIdx, 1);
       assistantDiv.innerHTML = `<span style="color:#f87171;">${escapeHtml(errData.error || "Request failed")}</span>`;
       return;
     }
@@ -434,13 +463,21 @@ async function sendMessage() {
             chat.scrollTop = chat.scrollHeight;
           } else if (eventName === "assistant_done") {
             renderAssistantContent(assistantDiv, payload.content, payload.codeBlocks || []);
-            state.messages.push({ role: "assistant", content: payload.content });
+            if (turnAssistantIdx === -1) {
+              turnAssistantIdx = state.messages.length;
+              state.messages.push({ role: "assistant", content: payload.content });
+            } else {
+              state.messages[turnAssistantIdx] = { role: "assistant", content: payload.content };
+            }
           } else if (eventName === "execution") {
             el("codeEditor").value = payload.code;
             renderExecutionResult(payload.result);
             const execDiv = document.createElement("div");
             execDiv.className = `msg msg-exec ${payload.result.exitCode !== 0 ? "err" : ""}`;
-            execDiv.innerHTML = `<strong>Sandbox Run #${payload.attempt}</strong> (exit ${payload.result.exitCode}, ${payload.result.durationMs}ms, ${(payload.result.charts || []).length} chart(s))`;
+            const hint = payload.result.exitCode !== 0 && (payload.result.stderr || "").includes("KeyError")
+              ? " &bull; See Console for exact column names"
+              : "";
+            execDiv.innerHTML = `<strong>Sandbox Run #${payload.attempt}</strong> (exit ${payload.result.exitCode}, ${payload.result.durationMs}ms, ${(payload.result.charts || []).length} chart(s))${hint}`;
             chat.appendChild(execDiv);
             chat.scrollTop = chat.scrollHeight;
           } else if (eventName === "fix_start") {
@@ -518,6 +555,14 @@ function initEvents() {
 
   el("sendBtn").addEventListener("click", sendMessage);
   el("stopBtn").addEventListener("click", () => state.abortController?.abort());
+  const newChatBtn = el("newChatBtn");
+  if (newChatBtn) {
+    newChatBtn.addEventListener("click", () => {
+      state.abortController?.abort();
+      state.messages = [];
+      el("chatMessages").innerHTML = '<div class="msg msg-system"><strong>New chat started.</strong> Conversation history cleared — select your dataset(s) on the left and enter a prompt.</div>';
+    });
+  }
   el("promptInput").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) sendMessage();
   });
