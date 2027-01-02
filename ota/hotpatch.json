@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "appVersion": "1.2.0",
+  "patchVersion": 1,
+  "minBinaryVersionCode": 3,
+  "updatedAt": "2027-01-02T04:16:23Z",
+  "notes": "Utility Load Profile & Indian TOD/TOU analytics (utility_analytics.py), Feeder Master join & primary Mf scaling, Google Drive OAuth PKCE sign-in with MSN/Feeder Code lookup, Phi-4-mini / Gemma 3 / Qwen3 preset models (auto Thinking/Fast mode), bundled openpyxl on Android (.xlsx support, .xls dropped), and lightweight hot-patch OTA.",
+  "platforms": {
+    "desktop": {
+      "fileName": "hotpatch-desktop.tar.gz",
+      "url": "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/c267c823d36c81b01fd649a6d601c77d4b8141e7/downloads/hotpatch-desktop.tar.gz",
+      "sizeBytes": 38346,
+      "sha256": "433bef3a3a53119b1f8e230abc6bc00d407297c26257f9ab9c4f6442c1429ed0"
+    },
+    "android": {
+      "fileName": "hotpatch-android.zip",
+      "url": "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/c267c823d36c81b01fd649a6d601c77d4b8141e7/downloads/hotpatch-android.zip",
+      "sizeBytes": 20434,
+      "sha256": "344df208f387fb9c1672c7c5c8d6bd26c33587471fe30169d976dff3e6a9a76e"
+    }
+  }
+}
