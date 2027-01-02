@@ -165,11 +165,13 @@ def load_dataset(path: str, sheet_name=None, header_row=None):
             df = pd.read_json(path)
         except ValueError:
             df = pd.read_json(path, lines=True)
-    elif ext in (".xlsx", ".xls"):
+    elif ext == ".xls":
+        raise ValueError("Legacy binary .xls is not supported in v1.2.0. Please convert to .xlsx, .csv, .tsv, or .json.")
+    elif ext == ".xlsx":
         meta = _read_excel_metadata(path)
         hdr = meta["header_row"] if header_row is None else header_row
         sheet = meta["sheet_name"] if sheet_name is None else sheet_name
-        df = pd.read_excel(path, sheet_name=sheet, header=hdr)
+        df = pd.read_excel(path, sheet_name=sheet, header=hdr, engine="openpyxl")
     else:
         meta = _read_csv_metadata(path)
         hdr = meta["header_row"] if header_row is None else header_row
@@ -201,10 +203,13 @@ def load_dataframe(path: str):
 def inspect_dataset(path: str):
     try:
         ext = os.path.splitext(path)[1].lower()
+        if ext == ".xls":
+            print(json.dumps({"ok": False, "error": "Legacy .xls is not supported in v1.2.0. Convert to .xlsx, .csv, .tsv, or .json."}))
+            sys.exit(1)
         meta = {}
         if ext in (".csv", ".tsv"):
             meta = _read_csv_metadata(path, forced_sep="\t" if ext == ".tsv" else None)
-        elif ext in (".xlsx", ".xls"):
+        elif ext == ".xlsx":
             meta = _read_excel_metadata(path)
 
         df = load_dataset(path)
@@ -289,6 +294,12 @@ def exec_script(script_path: str, workspace_dir: str, output_dir: str):
     os.environ["MPLBACKEND"] = "Agg"
     os.makedirs(output_dir, exist_ok=True)
     os.chdir(workspace_dir)
+    runner_dir = os.path.dirname(os.path.abspath(__file__))
+    if runner_dir not in sys.path:
+        sys.path.insert(0, runner_dir)
+    hotpatch_dir = os.environ.get("PYPULSE_HOTPATCH_DIR", "").strip()
+    if hotpatch_dir and os.path.isdir(hotpatch_dir) and hotpatch_dir not in sys.path:
+        sys.path.insert(0, hotpatch_dir)
     if workspace_dir not in sys.path:
         sys.path.insert(0, workspace_dir)
 
@@ -327,12 +338,21 @@ def exec_script(script_path: str, workspace_dir: str, output_dir: str):
     with open(script_path, "r", encoding="utf-8") as fh:
         code = fh.read()
 
+    try:
+        import utility_analytics as _ua
+        _analyze_fn = _ua.analyze_load_survey
+    except Exception:
+        _ua = None
+        _analyze_fn = None
+
     exec_globals = {
         "__name__": "__main__",
         "__file__": script_path,
         "WORKSPACE_DIR": workspace_dir,
         "OUTPUT_DIR": output_dir,
         "load_dataset": load_dataset,
+        "utility_analytics": _ua,
+        "analyze_load_survey": _analyze_fn,
     }
 
     try:

@@ -56,10 +56,49 @@ class DatasetManager(private val context: Context) {
 
     suspend fun listDatasets(): List<DatasetFile> = withContext(Dispatchers.IO) {
         workspaceDir.listFiles()
-            ?.filter { it.isFile && it.extension.lowercase() in setOf("csv", "tsv", "json") }
+            ?.filter { it.isFile && it.extension.lowercase() in setOf("csv", "tsv", "json", "xlsx") }
             ?.sortedBy { it.name }
             ?.map { DatasetFile(it.name, it.length(), it.absolutePath) }
             ?: emptyList()
+    }
+
+    suspend fun deleteDataset(fileName: String): Boolean = withContext(Dispatchers.IO) {
+        val target = File(workspaceDir, fileName)
+        target.exists() && target.delete()
+    }
+
+    suspend fun parseFeederMaster(inputPath: String, outputJsonPath: String): String = withContext(Dispatchers.IO) {
+        Python.getInstance().getModule("analytics_runner")
+            .callAttr("parse_feeder_master_json", inputPath, outputJsonPath)
+            .toString()
+    }
+
+    suspend fun runTouReport(
+        filePaths: List<String>,
+        masterPath: String,
+        msn: String,
+        feederCode: String,
+        dateFrom: String,
+        dateTo: String,
+        touSlotsJson: String,
+        usePrimary: Boolean,
+        includeSecondary: Boolean
+    ): String = withContext(Dispatchers.IO) {
+        val runDir = File(outputsDir, "tou_${System.currentTimeMillis()}").apply { mkdirs() }
+        val filesJson = org.json.JSONArray(filePaths).toString()
+        Python.getInstance().getModule("analytics_runner").callAttr(
+            "run_tou_report_json",
+            filesJson,
+            masterPath,
+            msn,
+            feederCode,
+            dateFrom,
+            dateTo,
+            touSlotsJson,
+            usePrimary,
+            includeSecondary,
+            runDir.absolutePath
+        ).toString()
     }
 
     suspend fun importFromUri(uri: Uri): Result<DatasetFile> = withContext(Dispatchers.IO) {

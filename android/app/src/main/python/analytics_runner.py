@@ -109,11 +109,18 @@ def _read_csv_metadata(path: str, forced_sep=None):
     }
 
 
-def load_dataset(path: str, header_row=None):
+def load_dataset(path: str, sheet_name=None, header_row=None):
     import pandas as pd
 
     ext = os.path.splitext(path)[1].lower()
-    if ext == ".json":
+    if ext == ".xls":
+        raise ValueError("Legacy binary .xls is not supported in v1.2.0. Please save as .xlsx, .csv, .tsv, or .json.")
+    if ext == ".xlsx":
+        import utility_analytics as ua
+
+        headers, records, _meta = ua.read_table_rows(path, sheet_name=sheet_name, header_row=header_row)
+        df = pd.DataFrame(records, columns=headers)
+    elif ext == ".json":
         try:
             df = pd.read_json(path)
         except ValueError:
@@ -140,9 +147,20 @@ def load_dataset(path: str, header_row=None):
 def inspect_dataset(path: str) -> str:
     try:
         ext = os.path.splitext(path)[1].lower()
+        if ext == ".xls":
+            return json.dumps({"ok": False, "error": "Legacy .xls is not supported. Convert to .xlsx, .csv, .tsv, or .json."})
         meta = {}
         if ext in (".csv", ".tsv"):
             meta = _read_csv_metadata(path, forced_sep="\t" if ext == ".tsv" else None)
+        elif ext == ".xlsx":
+            import utility_analytics as ua
+
+            _h, _r, xmeta = ua.read_table_rows(path)
+            meta = {
+                "header_row": xmeta.get("headerRow", 0),
+                "sheet_name": xmeta.get("sheetName", ""),
+                "sheets": xmeta.get("sheets", []),
+            }
         df = load_dataset(path)
         columns = []
         for col in df.columns:
@@ -170,6 +188,8 @@ def inspect_dataset(path: str) -> str:
                 "rows": int(len(df)),
                 "cols": int(len(df.columns)),
                 "headerRow": int(meta.get("header_row", 0)),
+                "sheetName": meta.get("sheet_name", ""),
+                "sheets": meta.get("sheets", []),
                 "encoding": meta.get("encoding", ""),
                 "sep": meta.get("sep", ""),
                 "columns": columns,
@@ -202,6 +222,76 @@ def _format_keyerror_hint(exc: KeyError, exec_globals: dict) -> str:
                 lines.append(f"Closest matching columns in `{name}`: {close}")
     lines.append("Tip: Use `df = load_dataset('<filename>')` to auto-detect metadata headers and clean column names.")
     return "\n".join(lines) + "\n"
+
+
+def parse_feeder_master_json(input_path: str, output_json_path: str) -> str:
+    try:
+        import utility_analytics as ua
+
+        idx = ua.load_feeder_master(input_path)
+        os.makedirs(os.path.dirname(os.path.abspath(output_json_path)), exist_ok=True)
+        with open(output_json_path, "w", encoding="utf-8") as fh:
+            json.dump(idx, fh, ensure_ascii=False)
+        return json.dumps(
+            {
+                "ok": True,
+                "sourceFile": idx["sourceFile"],
+                "reportDownloadDateTime": idx["reportDownloadDateTime"],
+                "officeName": idx["officeName"],
+                "totalFeeders": idx["totalFeeders"],
+                "output": output_json_path,
+            },
+            ensure_ascii=False,
+        )
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+
+def run_tou_report_json(
+    files_json: str,
+    master_path: str,
+    msn: str,
+    feeder_code: str,
+    date_from: str,
+    date_to: str,
+    tou_slots_json: str,
+    use_primary: bool,
+    include_secondary: bool,
+    output_dir: str,
+) -> str:
+    try:
+        import utility_analytics as ua
+
+        file_paths = json.loads(files_json)
+        slots = json.loads(tou_slots_json) if tou_slots_json else None
+        report = ua.analyze_load_survey(
+            file_paths=file_paths,
+            feeder_master_path=master_path or None,
+            msn=msn or None,
+            feeder_code=feeder_code or None,
+            date_from=date_from or None,
+            date_to=date_to or None,
+            tou_slots=slots,
+            use_primary=bool(use_primary),
+            include_secondary=bool(include_secondary),
+            output_dir=output_dir,
+        )
+        base_names = [os.path.basename(p) for p in file_paths]
+        fm_name = os.path.basename(master_path) if master_path else None
+        report["sandboxCode"] = ua.generate_sandbox_script(
+            file_names=base_names,
+            feeder_master_name=fm_name,
+            msn=msn or None,
+            feeder_code=feeder_code or None,
+            date_from=date_from or None,
+            date_to=date_to or None,
+            use_primary=bool(use_primary),
+            include_secondary=bool(include_secondary),
+            tou_slots=slots,
+        )
+        return json.dumps(report, ensure_ascii=False)
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc), "trace": traceback.format_exc()}, ensure_ascii=False)
 
 
 def run_analytics_code(code: str, workspace_dir: str, output_dir: str) -> str:
@@ -245,11 +335,20 @@ def run_analytics_code(code: str, workspace_dir: str, output_dir: str) -> str:
     stderr_buf = io.StringIO()
     exit_code = 0
 
+    try:
+        import utility_analytics as _ua
+        analyze_fn = _ua.analyze_load_survey
+    except Exception:
+        _ua = None
+        analyze_fn = None
+
     exec_globals = {
         "__name__": "__main__",
         "WORKSPACE_DIR": workspace_dir,
         "OUTPUT_DIR": output_dir,
         "load_dataset": load_dataset,
+        "utility_analytics": _ua,
+        "analyze_load_survey": analyze_fn,
     }
 
     with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
@@ -267,6 +366,16 @@ def run_analytics_code(code: str, workspace_dir: str, output_dir: str) -> str:
             save_open_figures()
             traceback.print_exc(file=stderr_buf)
 
+    # Also capture any PNG charts saved directly into output_dir by utility_analytics
+    try:
+        for fn in sorted(os.listdir(output_dir)):
+            if fn.lower().endswith(".png"):
+                full_p = os.path.join(output_dir, fn)
+                if full_p not in chart_paths:
+                    chart_paths.append(full_p)
+    except Exception:
+        pass
+
     return json.dumps(
         {
             "exitCode": exit_code,
@@ -277,3 +386,18 @@ def run_analytics_code(code: str, workspace_dir: str, output_dir: str) -> str:
         },
         ensure_ascii=False,
     )
+
+
+def verify_hotpatch_dir(patch_dir: str) -> str:
+    """Compile and import-check all .py files inside a staged Android hot-patch dir."""
+    try:
+        import py_compile
+
+        for fn in sorted(os.listdir(patch_dir)):
+            if fn.endswith(".py"):
+                p = os.path.join(patch_dir, fn)
+                py_compile.compile(p, doraise=True)
+        return json.dumps({"ok": True})
+    except Exception as exc:
+        return json.dumps({"ok": False, "error": str(exc)})
+

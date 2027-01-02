@@ -338,9 +338,15 @@ async function runPythonCode(code) {
 }
 
 function renderAssistantContent(container, text, codeBlocks = []) {
-  const parts = text.split(/```(?:python|py)?\s*\n[\s\S]*?```/g);
-  const matches = [...text.matchAll(/```(?:python|py)?\s*\n([\s\S]*?)```/g)];
+  const thinkMatches = [...String(text).matchAll(/<think>([\s\S]*?)<\/think>/g)];
+  const visibleText = String(text).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  const parts = visibleText.split(/```(?:python|py)?\s*\n[\s\S]*?```/g);
+  const matches = [...visibleText.matchAll(/```(?:python|py)?\s*\n([\s\S]*?)```/g)];
   let html = "";
+  if (thinkMatches.length > 0) {
+    const tBody = thinkMatches.map((m) => m[1].trim()).join("\n\n");
+    html += `<details class="think-details"><summary>Model reasoning (${tBody.length} chars)</summary><pre>${escapeHtml(tBody)}</pre></details>`;
+  }
   for (let i = 0; i < parts.length; i++) {
     html += `<div>${escapeHtml(parts[i]).replaceAll("\n", "<br/>")}</div>`;
     if (i < matches.length) {
@@ -446,7 +452,20 @@ async function sendMessage() {
           eventName = line.slice(6).trim();
         } else if (line.startsWith("data:")) {
           const payload = JSON.parse(line.slice(5).trim());
-          if (eventName === "token") {
+          if (eventName === "meta") {
+            const tb = el("thinkingModeBadge");
+            if (tb) {
+              if (payload.thinkingMode === "thinking") {
+                tb.textContent = "Qwen3: Thinking";
+                tb.classList.remove("hidden");
+              } else if (payload.thinkingMode === "fast") {
+                tb.textContent = "Qwen3: Fast (/no_think)";
+                tb.classList.remove("hidden");
+              } else {
+                tb.classList.add("hidden");
+              }
+            }
+          } else if (eventName === "token") {
             currentText += payload.token;
             assistantDiv.textContent = currentText;
             chat.scrollTop = chat.scrollHeight;

@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	AppVersion            = "1.1.0"
-	AppVersionCode        = 2
+	AppVersion            = "1.2.0"
+	AppVersionCode        = 3
 	DefaultOTAManifestURL = "https://raw.githubusercontent.com/eeonmnagod/pypulse-analytics-ai/releases/ota/manifest.json"
 	DefaultOTAAPIFallback = "https://api.github.com/repos/eeonmnagod/pypulse-analytics-ai/contents/ota/manifest.json?ref=releases"
 )

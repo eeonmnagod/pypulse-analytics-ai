@@ -10,6 +10,7 @@ echo "[2/4] Cross-compiling DataAnalyticsAI.exe for Windows x64..."
 mkdir -p staging/workspace staging/models staging/outputs ../dist
 cp -f embed_data/*.csv staging/workspace/
 cp -f python_runner.py staging/runtime/python_runner.py
+cp -f utility_analytics.py staging/runtime/utility_analytics.py
 GOOS=windows GOARCH=amd64 go build -ldflags="-H windowsgui -s -w" -o staging/DataAnalyticsAI.exe .
 file staging/DataAnalyticsAI.exe
 

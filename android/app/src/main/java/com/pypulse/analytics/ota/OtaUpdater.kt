@@ -37,8 +37,8 @@ data class OtaAsset(
 
 data class OtaState(
     val status: String = "idle", // idle, checking, up_to_date, available, downloading, ready, error
-    val currentVersion: String = "1.1.0",
-    val currentVersionCode: Int = 2,
+    val currentVersion: String = "1.2.0",
+    val currentVersionCode: Int = 3,
     val latest: OtaAsset? = null,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = 0L,
@@ -83,7 +83,7 @@ object OtaUpdater {
     fun getInstalledVersion(context: Context): Pair<String, Int> {
         return runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            val name = info.versionName ?: "1.1.0"
+            val name = info.versionName ?: "1.2.0"
             val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 info.longVersionCode.toInt()
             } else {
@@ -91,7 +91,7 @@ object OtaUpdater {
                 info.versionCode
             }
             name to code
-        }.getOrDefault("1.1.0" to 2)
+        }.getOrDefault("1.2.0" to 3)
     }
 
     suspend fun fetchLatestAsset(manifestUrl: String = DEFAULT_OTA_MANIFEST_URL): Result<OtaAsset> =

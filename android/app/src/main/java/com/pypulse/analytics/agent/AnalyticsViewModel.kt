@@ -1,32 +1,41 @@
 package com.pypulse.analytics.agent
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pypulse.analytics.data.DatasetFile
 import com.pypulse.analytics.data.DatasetManager
 import com.pypulse.analytics.data.DatasetSchema
+import com.pypulse.analytics.data.DriveUiState
+import com.pypulse.analytics.data.GoogleDriveClient
 import com.pypulse.analytics.data.PythonExecutionResult
 import com.pypulse.analytics.data.PythonSandbox
 import com.pypulse.analytics.llm.DownloadProgress
 import com.pypulse.analytics.llm.LanEndpointClient
 import com.pypulse.analytics.llm.LlamaBridge
 import com.pypulse.analytics.llm.MobileModelSpec
-import com.pypulse.analytics.llm.ModelCatalog
 import com.pypulse.analytics.llm.ModelDownloader
 import com.pypulse.analytics.ota.DEFAULT_OTA_MANIFEST_URL
+import com.pypulse.analytics.ota.HotPatchManager
+import com.pypulse.analytics.ota.HotPatchState
 import com.pypulse.analytics.ota.OtaState
 import com.pypulse.analytics.ota.OtaUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
@@ -49,9 +58,28 @@ data class LocalModelFile(
     val sizeBytes: Long
 )
 
+data class TouSlot(
+    val name: String,
+    val start: String,
+    val end: String
+)
+
+data class UtilityReportUi(
+    val title: String,
+    val subtitle: String,
+    val kpis: List<Pair<String, String>>,
+    val touRows: List<String>,
+    val alerts: List<String>,
+    val xlsxPath: String,
+    val jsonPath: String,
+    val chartPaths: List<String>,
+    val sandboxCode: String
+)
+
 data class AppUiState(
     val backend: InferenceBackend = InferenceBackend.ON_DEVICE_GGUF,
     val activeModelName: String? = null,
+    val thinkingMode: String = "standard",
     val modelLoading: Boolean = false,
     val modelError: String? = null,
     val lanUrl: String = "http://192.168.1.100:11434",
@@ -59,13 +87,19 @@ data class AppUiState(
     val localModels: List<LocalModelFile> = emptyList(),
     val downloadProgress: DownloadProgress = DownloadProgress(),
     val otaState: OtaState = OtaState(),
+    val hotPatchState: HotPatchState = HotPatchState(),
+    val driveState: DriveUiState = DriveUiState(),
+    val touSlots: List<TouSlot> = defaultIndianTouSlots(),
+    val utilityBusy: Boolean = false,
+    val utilityError: String? = null,
+    val utilityReport: UtilityReportUi? = null,
     val datasets: List<DatasetFile> = emptyList(),
     val selectedDatasets: Set<String> = emptySet(),
     val inspectedSchema: DatasetSchema? = null,
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             role = "system",
-            content = "PyPulse Analytics AI ready. Load an open-weights GGUF model in the Models tab (or connect a LAN endpoint), choose a dataset, and ask for Python analytics or matplotlib plots."
+            content = "PyPulse Analytics AI v1.2.0 ready. Load an open-weights GGUF model in Models, import CSV/JSON/XLSX or connect Google Drive in Utility, and run analytics or Indian TOD/TOU reports offline."
         )
     ),
     val isGenerating: Boolean = false,
@@ -85,11 +119,20 @@ plt.show()
     val isExecutingPython: Boolean = false
 )
 
+fun defaultIndianTouSlots(): List<TouSlot> = listOf(
+    TouSlot("Peak", "06:00", "10:00"),
+    TouSlot("Normal", "10:00", "18:00"),
+    TouSlot("Peak", "18:00", "22:00"),
+    TouSlot("Off-Peak", "22:00", "06:00")
+)
+
 class AnalyticsViewModel(application: Application) : AndroidViewModel(application) {
     private val datasetManager = DatasetManager(application)
+    private val driveClient = GoogleDriveClient(application, datasetManager)
     private val pythonSandbox = PythonSandbox(datasetManager)
     private val nativeLibDir: String = application.applicationInfo.nativeLibraryDir
-    private val otaPrefs = application.getSharedPreferences("pypulse_ota", android.content.Context.MODE_PRIVATE)
+    private val otaPrefs = application.getSharedPreferences("pypulse_ota", Context.MODE_PRIVATE)
+    private val touPrefs = application.getSharedPreferences("pypulse_tou", Context.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
@@ -103,6 +146,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
         val autoCheck = otaPrefs.getBoolean("autoCheck", true)
         val autoDownload = otaPrefs.getBoolean("autoDownload", false)
         val manifestUrl = otaPrefs.getString("manifestUrl", DEFAULT_OTA_MANIFEST_URL) ?: DEFAULT_OTA_MANIFEST_URL
+        val savedSlots = loadSavedTouSlots()
         _uiState.update {
             it.copy(
                 otaState = OtaState(
@@ -111,7 +155,12 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                     autoCheck = autoCheck,
                     autoDownload = autoDownload,
                     manifestUrl = manifestUrl
-                )
+                ),
+                hotPatchState = HotPatchState(
+                    appliedPatchVersion = HotPatchManager.getAppliedPatchVersion(application)
+                ),
+                driveState = driveClient.loadState(),
+                touSlots = savedSlots
             )
         }
         viewModelScope.launch {
@@ -124,14 +173,75 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             }
             if (autoCheck) {
                 checkForUpdates()
+                delay(2000L)
+                checkHotPatch(curCode)
             }
+        }
+    }
+
+    private fun loadSavedTouSlots(): List<TouSlot> {
+        val raw = touPrefs.getString("slotsJson", null) ?: return defaultIndianTouSlots()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                TouSlot(o.getString("name"), o.getString("start"), o.getString("end"))
+            }
+            list.ifEmpty { defaultIndianTouSlots() }
+        }.getOrDefault(defaultIndianTouSlots())
+    }
+
+    private fun touSlotsToJson(slots: List<TouSlot>): String {
+        return JSONArray().apply {
+            slots.forEach { s ->
+                put(JSONObject().put("name", s.name).put("start", s.start).put("end", s.end))
+            }
+        }.toString()
+    }
+
+    fun saveTouSlots(slots: List<TouSlot>) {
+        val clean = slots.ifEmpty { defaultIndianTouSlots() }
+        touPrefs.edit().putString("slotsJson", touSlotsToJson(clean)).apply()
+        _uiState.update { it.copy(touSlots = clean) }
+    }
+
+    fun resetTouSlots() = saveTouSlots(defaultIndianTouSlots())
+
+    fun newChat() {
+        stopGeneration()
+        _uiState.update {
+            it.copy(
+                messages = listOf(
+                    ChatMessage(
+                        role = "system",
+                        content = "New chat started. Select dataset(s) and enter a prompt."
+                    )
+                )
+            )
         }
     }
 
     fun refreshDatasets() {
         viewModelScope.launch {
             val list = datasetManager.listDatasets()
-            _uiState.update { it.copy(datasets = list) }
+            _uiState.update { st ->
+                val valid = list.map { it.name }.toSet()
+                st.copy(datasets = list, selectedDatasets = st.selectedDatasets.intersect(valid))
+            }
+        }
+    }
+
+    fun deleteDataset(name: String) {
+        viewModelScope.launch {
+            if (datasetManager.deleteDataset(name)) {
+                _uiState.update {
+                    it.copy(
+                        selectedDatasets = it.selectedDatasets - name,
+                        inspectedSchema = if (it.inspectedSchema?.fileName == name) null else it.inspectedSchema
+                    )
+                }
+                refreshDatasets()
+            }
         }
     }
 
@@ -218,10 +328,12 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update { it.copy(modelLoading = true, modelError = null) }
             LlamaBridge.loadModel(nativeLibDir, path)
                 .onSuccess {
+                    val mode = PromptEngine.resolveThinkingMode(displayName, isMobile = true)
                     _uiState.update {
                         it.copy(
                             backend = InferenceBackend.ON_DEVICE_GGUF,
                             activeModelName = displayName,
+                            thinkingMode = mode,
                             modelLoading = false,
                             modelError = null
                         )
@@ -241,7 +353,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
     fun unloadModel() {
         viewModelScope.launch {
             LlamaBridge.unloadModel()
-            _uiState.update { it.copy(activeModelName = null) }
+            _uiState.update { it.copy(activeModelName = null, thinkingMode = "standard") }
         }
     }
 
@@ -289,12 +401,15 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                 it.copy(
                     messages = it.messages + ChatMessage(
                         role = "system",
-                        content = "No local GGUF model is loaded yet. Open the Models tab to download Qwen2.5-Coder or load a local .gguf file."
+                        content = "No local GGUF model is loaded yet. Open the Models tab to download a model or pick a local .gguf file."
                     )
                 )
             }
             return
         }
+
+        val activeModel = if (state.backend == InferenceBackend.ON_DEVICE_GGUF) state.activeModelName else state.lanModelName
+        val thinkingMode = PromptEngine.resolveThinkingMode(activeModel, isMobile = true)
 
         generationJob = viewModelScope.launch {
             val userMsg = ChatMessage(role = "user", content = trimmed)
@@ -302,6 +417,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.update {
                 it.copy(
                     isGenerating = true,
+                    thinkingMode = thinkingMode,
                     messages = it.messages + userMsg + ChatMessage(id = assistantId, role = "assistant", content = "")
                 )
             }
@@ -309,14 +425,14 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
             val summaries = state.selectedDatasets.map { name ->
                 name to datasetManager.inspectSchemaSummaryJson(name)
             }
-            val systemPrompt = PromptEngine.buildSystemPrompt(summaries)
+            val systemPrompt = PromptEngine.buildSystemPrompt(summaries, thinkingMode)
 
             val replyBuffer = StringBuilder()
             val runResult = runCatching {
                 streamFromActiveBackend(systemPrompt, trimmed).collect { tok ->
                     replyBuffer.append(tok)
-                    val cur = replyBuffer.toString()
-                    updateAssistantMessage(assistantId, cur, PromptEngine.extractPythonBlocks(cur))
+                    val cur = PromptEngine.stripThinkingTags(replyBuffer.toString())
+                    updateAssistantMessage(assistantId, cur, PromptEngine.extractPythonBlocks(replyBuffer.toString()))
                 }
             }
 
@@ -327,8 +443,8 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
 
-            var finalReply = replyBuffer.toString()
-            var blocks = PromptEngine.extractPythonBlocks(finalReply)
+            var finalReply = PromptEngine.stripThinkingTags(replyBuffer.toString())
+            var blocks = PromptEngine.extractPythonBlocks(replyBuffer.toString())
             updateAssistantMessage(assistantId, finalReply, blocks)
 
             if (_uiState.value.autoRun && blocks.isNotEmpty()) {
@@ -357,7 +473,7 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                             appendLine("```")
                             appendLine("Failed with traceback:")
                             appendLine(execRes.stderr)
-                            appendLine("Fix the code and respond with a single corrected ```python ... ``` block.")
+                            appendLine("Fix the code using load_dataset() and exact column names, and respond with a single corrected ```python ... ``` block.")
                         }
                         val fixMsgId = UUID.randomUUID().toString()
                         _uiState.update {
@@ -373,13 +489,13 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
                         val fixRun = runCatching {
                             streamFromActiveBackend(systemPrompt, fixPrompt).collect { tok ->
                                 fixBuf.append(tok)
-                                val cur = fixBuf.toString()
-                                updateAssistantMessage(fixMsgId, cur, PromptEngine.extractPythonBlocks(cur))
+                                val cur = PromptEngine.stripThinkingTags(fixBuf.toString())
+                                updateAssistantMessage(fixMsgId, cur, PromptEngine.extractPythonBlocks(fixBuf.toString()))
                             }
                         }
                         if (fixRun.isFailure) break
-                        finalReply = fixBuf.toString()
-                        blocks = PromptEngine.extractPythonBlocks(finalReply)
+                        finalReply = PromptEngine.stripThinkingTags(fixBuf.toString())
+                        blocks = PromptEngine.extractPythonBlocks(fixBuf.toString())
                         updateAssistantMessage(fixMsgId, finalReply, blocks)
                         if (blocks.isEmpty()) break
 
@@ -403,6 +519,218 @@ class AnalyticsViewModel(application: Application) : AndroidViewModel(applicatio
 
             _uiState.update { it.copy(isGenerating = false) }
         }
+    }
+
+    // --- Utility / TOU & Google Drive Actions ---
+    fun runLocalTouReport(
+        datasetName: String,
+        masterName: String,
+        msn: String,
+        feederCode: String,
+        dateFrom: String,
+        dateTo: String,
+        usePrimary: Boolean,
+        includeSecondary: Boolean
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(utilityBusy = true, utilityError = null) }
+            runCatching {
+                val targetFile = File(datasetManager.workspaceDir, datasetName)
+                if (!targetFile.exists()) error("Select a dataset in Workspace first.")
+                val masterPath = if (masterName.isNotBlank()) File(datasetManager.workspaceDir, masterName).absolutePath else ""
+                val raw = datasetManager.runTouReport(
+                    filePaths = listOf(targetFile.absolutePath),
+                    masterPath = masterPath,
+                    msn = msn,
+                    feederCode = feederCode,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    touSlotsJson = touSlotsToJson(_uiState.value.touSlots),
+                    usePrimary = usePrimary,
+                    includeSecondary = includeSecondary
+                )
+                val obj = JSONObject(raw)
+                if (!obj.optBoolean("ok", false)) error(obj.optString("error", "TOU report failed"))
+                parseReportUi(obj)
+            }.onSuccess { ui ->
+                _uiState.update {
+                    it.copy(
+                        utilityBusy = false,
+                        utilityReport = ui,
+                        utilityError = null,
+                        editorCode = ui.sandboxCode.ifBlank { it.editorCode }
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(utilityBusy = false, utilityError = err.message) }
+            }
+        }
+    }
+
+    fun saveDriveConfig(clientId: String, clientSecret: String, keepSecret: Boolean, folderId: String) {
+        driveClient.saveConfig(clientId, clientSecret, keepSecret, folderId)
+        _uiState.update { it.copy(driveState = driveClient.loadState().copy(statusMessage = "OAuth config saved.")) }
+    }
+
+    fun driveSignIn() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(driveState = it.driveState.copy(authPending = true, error = null, statusMessage = "Opening Google sign-in...")) }
+            driveClient.startOAuthSignIn()
+                .onSuccess { email ->
+                    _uiState.update {
+                        it.copy(driveState = driveClient.loadState().copy(authPending = false, statusMessage = "Signed in as $email"))
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(driveState = driveClient.loadState().copy(authPending = false, error = err.message))
+                    }
+                }
+        }
+    }
+
+    fun driveSignOut() {
+        driveClient.signOut()
+        _uiState.update { it.copy(driveState = driveClient.loadState().copy(statusMessage = "Signed out.")) }
+    }
+
+    fun driveSyncMaster() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(driveState = it.driveState.copy(busy = true, error = null, statusMessage = "Syncing Feeder Master...")) }
+            driveClient.syncFeederMaster()
+                .onSuccess { next ->
+                    _uiState.update { it.copy(driveState = next) }
+                    refreshDatasets()
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(driveState = it.driveState.copy(busy = false, error = err.message)) }
+                }
+        }
+    }
+
+    fun driveSearchMaster(query: String) {
+        val matches = driveClient.searchMaster(query)
+        _uiState.update { it.copy(driveState = it.driveState.copy(searchMatches = matches)) }
+    }
+
+    fun driveRunReport(query: String, dateFrom: String, dateTo: String, usePrimary: Boolean, includeSecondary: Boolean) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    utilityBusy = true,
+                    utilityError = null,
+                    driveState = it.driveState.copy(busy = true, error = null, statusMessage = "Searching Drive for $query...")
+                )
+            }
+            driveClient.fetchAndRunReport(
+                query = query,
+                dateFrom = dateFrom,
+                dateTo = dateTo,
+                touSlotsJson = touSlotsToJson(_uiState.value.touSlots),
+                usePrimary = usePrimary,
+                includeSecondary = includeSecondary
+            ).onSuccess { obj ->
+                val ui = parseReportUi(obj)
+                _uiState.update {
+                    it.copy(
+                        utilityBusy = false,
+                        utilityReport = ui,
+                        editorCode = ui.sandboxCode.ifBlank { it.editorCode },
+                        driveState = it.driveState.copy(busy = false, statusMessage = "Generated report for ${ui.title}.")
+                    )
+                }
+                refreshDatasets()
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        utilityBusy = false,
+                        utilityError = err.message,
+                        driveState = it.driveState.copy(busy = false, error = err.message)
+                    )
+                }
+            }
+        }
+    }
+
+    fun shareOutputFile(path: String, mimeType: String) {
+        val file = File(path)
+        if (!file.exists()) return
+        val ctx = getApplication<Application>()
+        runCatching {
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(Intent.createChooser(intent, "Share Report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun parseReportUi(obj: JSONObject): UtilityReportUi {
+        val fm = obj.optJSONObject("feederMaster")
+        val kpis = obj.optJSONObject("kpis") ?: JSONObject()
+        val fc = obj.optString("feederCode").ifBlank { "-" }
+        val fn = fm?.optString("feederName").orEmpty()
+        val msn = obj.optString("msn").ifBlank { "-" }
+        val ss = fm?.optString("substationName").orEmpty()
+        val mode = if (obj.optBoolean("usePrimary", true)) "Primary (× Mf)" else "Secondary Raw"
+        val mf = obj.optJSONObject("scaling")?.optDouble("mf", 1.0) ?: 1.0
+        val kpiList = listOf(
+            "Total kWh" to kpis.optString("totalKwh", "-"),
+            "Avg kW" to kpis.optString("avgKw", "-"),
+            "Peak MD (kW)" to kpis.optString("peakKw", "-"),
+            "Load Factor" to "${kpis.optString("loadFactorPercent", "-")}%",
+            "Avg PF" to kpis.optString("avgPowerFactor", "-"),
+            "Coverage" to "${kpis.optString("coveragePercent", "-")}%"
+        )
+        val touArr = obj.optJSONArray("touSummary") ?: JSONArray()
+        val touRows = (0 until touArr.length()).map {
+            val t = touArr.getJSONObject(it)
+            "${t.optString("slot")}: ${t.optDouble("kwh")} kWh (${t.optDouble("kwhSharePercent")}%) | Avg ${t.optString("avgKw")} kW | Max ${t.optString("maxKw")} kW"
+        }
+        val alArr = obj.optJSONArray("alerts") ?: JSONArray()
+        val alerts = (0 until alArr.length()).map {
+            val a = alArr.getJSONObject(it)
+            "[${a.optString("severity").uppercase()}] ${a.optString("message")}"
+        }
+        val chArr = obj.optJSONArray("charts") ?: JSONArray()
+        val charts = (0 until chArr.length()).map { chArr.getString(it) }
+        return UtilityReportUi(
+            title = "Feeder $fc${if (fn.isNotBlank()) " — $fn" else ""}",
+            subtitle = "MSN: $msn • SS: ${ss.ifBlank { "-" }} • $mode • MF=$mf",
+            kpis = kpiList,
+            touRows = touRows,
+            alerts = alerts,
+            xlsxPath = obj.optString("xlsxPath"),
+            jsonPath = obj.optString("jsonPath"),
+            chartPaths = charts,
+            sandboxCode = obj.optString("sandboxCode")
+        )
+    }
+
+    // --- Hot-Patch OTA ---
+    private fun checkHotPatch(currentVersionCode: Int) {
+        viewModelScope.launch {
+            val st = HotPatchManager.checkAndStage(getApplication(), currentVersionCode)
+            _uiState.update { it.copy(hotPatchState = st) }
+        }
+    }
+
+    fun applyHotPatch() {
+        viewModelScope.launch {
+            val st = HotPatchManager.applyStaged(getApplication())
+            _uiState.update { it.copy(hotPatchState = st) }
+        }
+    }
+
+    fun dismissHotPatchToast() {
+        _uiState.update { it.copy(hotPatchState = it.hotPatchState.copy(reloadRequired = false)) }
+    }
+
+    fun rollbackHotPatch() {
+        val st = HotPatchManager.rollback(getApplication())
+        _uiState.update { it.copy(hotPatchState = st) }
     }
 
     private fun streamFromActiveBackend(systemPrompt: String, userPrompt: String) =

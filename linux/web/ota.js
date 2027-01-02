@@ -24,7 +24,7 @@
       badge.textContent = status.state === "ready" ? "Ready" : (status.latest ? `v${status.latest.version}` : "New");
     }
 
-    byId("otaCurVer").textContent = `v${status.currentVersion || "1.1.0"}`;
+    byId("otaCurVer").textContent = `v${status.currentVersion || "1.2.0"}`;
     byId("otaInstallMode").textContent = status.installMode || status.platformKey || "-";
     byId("otaStateBadge").textContent = status.state || "idle";
 

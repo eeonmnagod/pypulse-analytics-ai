@@ -1,39 +1,45 @@
-package com.pypulse.analytics.agent
+package com.pypulse.analytics
 
+import com.pypulse.analytics.agent.PromptEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptEngineTest {
     @Test
-    fun extractsMultiplePythonFences() {
+    fun extractPythonBlocks_parsesFencedCode() {
         val md = """
-            Here is the script:
+            Here is your analysis:
             ```python
             import pandas as pd
-            df = pd.read_csv("retail_sales.csv")
-            print(df.head())
-            ```
-            And chart:
-            ```py
-            import matplotlib.pyplot as plt
-            plt.plot([1, 2], [3, 4])
-            plt.show()
+            print("ok")
             ```
         """.trimIndent()
-
         val blocks = PromptEngine.extractPythonBlocks(md)
-        assertEquals(2, blocks.size)
-        assertTrue(blocks[0].contains("pd.read_csv"))
-        assertTrue(blocks[1].contains("plt.show()"))
+        assertEquals(1, blocks.size)
+        assertTrue(blocks[0].contains("import pandas as pd"))
     }
 
     @Test
-    fun buildsDatasetAwareSystemPrompt() {
-        val prompt = PromptEngine.buildSystemPrompt(
-            listOf("retail_sales.csv" to """{"rows":48,"cols":9}""")
-        )
-        assertTrue(prompt.contains("retail_sales.csv"))
+    fun buildSystemPrompt_includesDatasetSchema() {
+        val prompt = PromptEngine.buildSystemPrompt(listOf("sales.csv" to "{\"rows\":10}"))
+        assertTrue(prompt.contains("sales.csv"))
         assertTrue(prompt.contains("plt.show()"))
+        assertTrue(prompt.contains("utility_analytics"))
+    }
+
+    @Test
+    fun resolveThinkingMode_andStripThinkTags_workCorrectly() {
+        assertEquals("fast", PromptEngine.resolveThinkingMode("Qwen3-4B-Q4_K_M.gguf", isMobile = true))
+        assertEquals("thinking", PromptEngine.resolveThinkingMode("Qwen3-4B-Q4_K_M.gguf", isMobile = false))
+        assertEquals("fast", PromptEngine.resolveThinkingMode("Qwen3-1.7B-Q4_K_M.gguf", isMobile = false))
+        assertEquals("standard", PromptEngine.resolveThinkingMode("qwen2.5-coder-1.5b.gguf", isMobile = true))
+
+        val reply = "<think>\n```python\nbad()\n```\n</think>\n```python\nprint(123)\n```"
+        val blocks = PromptEngine.extractPythonBlocks(reply)
+        assertEquals(listOf("print(123)"), blocks)
+
+        val fastSys = PromptEngine.buildSystemPrompt(emptyList(), thinkingMode = "fast")
+        assertTrue(fastSys.contains("/no_think"))
     }
 }

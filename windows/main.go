@@ -30,18 +30,20 @@ import (
 	"time"
 )
 
-//go:embed web/* python_runner.py embed_data/*
+//go:embed web/* python_runner.py utility_analytics.py embed_data/*
 var embeddedAssets embed.FS
 
 type CatalogModel struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	FileName    string `json:"fileName"`
-	SizeLabel   string `json:"sizeLabel"`
-	MinRAM      string `json:"minRam"`
-	URL         string `json:"url"`
-	Description string `json:"description"`
-	Recommended bool   `json:"recommended"`
+	ID               string  `json:"id"`
+	Name             string  `json:"name"`
+	FileName         string  `json:"fileName"`
+	SizeLabel        string  `json:"sizeLabel"`
+	MinRAM           string  `json:"minRam"`
+	URL              string  `json:"url"`
+	Description      string  `json:"description"`
+	Recommended      bool    `json:"recommended"`
+	SupportsThinking bool    `json:"supportsThinking,omitempty"`
+	ParamSizeB       float64 `json:"paramSizeB,omitempty"`
 }
 
 var defaultCatalog = []CatalogModel{
@@ -53,6 +55,7 @@ var defaultCatalog = []CatalogModel{
 		MinRAM:      "4 GB RAM",
 		URL:         "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
 		Description: "Ultra-lightweight open-weights coding model for basic scripts and older hardware.",
+		ParamSizeB:  0.5,
 	},
 	{
 		ID:          "qwen2.5-coder-1.5b",
@@ -63,6 +66,7 @@ var defaultCatalog = []CatalogModel{
 		URL:         "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
 		Description: "Fast, compact open-weights model for pandas/numpy/matplotlib data analytics.",
 		Recommended: true,
+		ParamSizeB:  1.5,
 	},
 	{
 		ID:          "qwen2.5-coder-3b",
@@ -72,6 +76,7 @@ var defaultCatalog = []CatalogModel{
 		MinRAM:      "8-16 GB RAM",
 		URL:         "https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
 		Description: "Balanced coding quality and speed for multi-step analytics & regressions.",
+		ParamSizeB:  3.0,
 	},
 	{
 		ID:          "qwen2.5-coder-7b",
@@ -81,6 +86,59 @@ var defaultCatalog = []CatalogModel{
 		MinRAM:      "16 GB+ RAM",
 		URL:         "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q4_k_m.gguf",
 		Description: "Strongest local open-weights coding model for complex ML pipelines & plots.",
+		ParamSizeB:  7.0,
+	},
+	{
+		ID:          "gemma-3-1b-it",
+		Name:        "Gemma 3 1B IT (Q4_K_M)",
+		FileName:    "google_gemma-3-1b-it-Q4_K_M.gguf",
+		SizeLabel:   "~806 MB",
+		MinRAM:      "4-6 GB RAM",
+		URL:         "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf",
+		Description: "Compact Google open-weights model for fast summaries & lightweight scripts.",
+		ParamSizeB:  1.0,
+	},
+	{
+		ID:               "qwen3-1.7b",
+		Name:             "Qwen3 1.7B (Q4_K_M — Auto Fast Mode)",
+		FileName:         "Qwen3-1.7B-Q4_K_M.gguf",
+		SizeLabel:        "~1.11 GB",
+		MinRAM:           "6-8 GB RAM",
+		URL:              "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+		Description:      "Next-gen compact Qwen3; auto-runs in Fast (/no_think) mode on desktop & mobile.",
+		SupportsThinking: true,
+		ParamSizeB:       1.7,
+	},
+	{
+		ID:               "qwen3-4b",
+		Name:             "Qwen3 4B (Q4_K_M — Auto Thinking Mode)",
+		FileName:         "Qwen3-4B-Q4_K_M.gguf",
+		SizeLabel:        "~2.50 GB",
+		MinRAM:           "8-16 GB RAM",
+		URL:              "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+		Description:      "Reasoning-capable Qwen3 4B; auto-uses Thinking mode on desktop for complex analytics.",
+		SupportsThinking: true,
+		ParamSizeB:       4.0,
+	},
+	{
+		ID:          "phi-4-mini",
+		Name:        "Phi-4-mini Instruct (Q4_K_M)",
+		FileName:    "microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+		SizeLabel:   "~2.49 GB",
+		MinRAM:      "8 GB RAM",
+		URL:         "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/main/microsoft_Phi-4-mini-instruct-Q4_K_M.gguf",
+		Description: "Compact Microsoft reasoning & math model strong on tabular/engineering formulas.",
+		ParamSizeB:  3.8,
+	},
+	{
+		ID:          "gemma-3-4b-it",
+		Name:        "Gemma 3 4B IT (Q4_K_M)",
+		FileName:    "google_gemma-3-4b-it-Q4_K_M.gguf",
+		SizeLabel:   "~2.49 GB",
+		MinRAM:      "8-16 GB RAM",
+		URL:         "https://huggingface.co/bartowski/google_gemma-3-4b-it-GGUF/resolve/main/google_gemma-3-4b-it-Q4_K_M.gguf",
+		Description: "Balanced Google open-weights model for reporting, Q&A, and Python analytics.",
+		ParamSizeB:  4.0,
 	},
 }
 
@@ -125,9 +183,15 @@ type AppServer struct {
 	otaConfig     OTAConfig
 	otaStatus     OTAStatus
 	otaCancel     context.CancelFunc
+	hotpatch      HotPatchStatus
+	drive         DriveState
 	httpClient    *http.Client
 	shutdownCh    chan struct{}
 	shutdownOnce  sync.Once
+}
+
+func (s *AppServer) stateDir() string {
+	return s.baseDir
 }
 
 func NewAppServer(baseDir string) (*AppServer, error) {
@@ -148,6 +212,9 @@ func NewAppServer(baseDir string) (*AppServer, error) {
 	runnerPath := filepath.Join(runtimeDir, "python_runner.py")
 	if err := os.WriteFile(runnerPath, runnerBytes, 0o644); err != nil {
 		return nil, err
+	}
+	if uaBytes, uaErr := embeddedAssets.ReadFile("utility_analytics.py"); uaErr == nil {
+		_ = os.WriteFile(filepath.Join(runtimeDir, "utility_analytics.py"), uaBytes, 0o644)
 	}
 
 	// Seed sample datasets if not already present
@@ -179,6 +246,8 @@ func NewAppServer(baseDir string) (*AppServer, error) {
 		shutdownCh:   make(chan struct{}),
 	}
 	s.initOTA()
+	s.initHotPatch()
+	s.initDrive()
 	return s, nil
 }
 
@@ -249,10 +318,35 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
-var pyFenceRe = regexp.MustCompile("(?s)```(?:python|py)?\\s*\\n(.*?)```")
+var (
+	pyFenceRe     = regexp.MustCompile("(?s)```(?:python|py)?\\s*\\n(.*?)```")
+	thinkBlockRe  = regexp.MustCompile("(?s)<think>.*?</think>")
+	paramSizeRe   = regexp.MustCompile(`(?i)(\d+(?:\.\d+)?)\s*b`)
+)
+
+func StripThinkingTags(text string) string {
+	return strings.TrimSpace(thinkBlockRe.ReplaceAllString(text, ""))
+}
+
+func resolveThinkingMode(modelName string, isMobile bool) string {
+	low := strings.ToLower(modelName)
+	if !strings.Contains(low, "qwen3") {
+		return "standard"
+	}
+	if isMobile {
+		return "fast"
+	}
+	if m := paramSizeRe.FindStringSubmatch(low); len(m) > 1 {
+		if sz, err := strconv.ParseFloat(m[1], 64); err == nil && sz >= 4.0 {
+			return "thinking"
+		}
+	}
+	return "fast"
+}
 
 func ExtractPythonBlocks(markdown string) []string {
-	matches := pyFenceRe.FindAllStringSubmatch(markdown, -1)
+	cleaned := StripThinkingTags(markdown)
+	matches := pyFenceRe.FindAllStringSubmatch(cleaned, -1)
 	var blocks []string
 	for _, m := range matches {
 		if len(m) > 1 {
@@ -398,7 +492,7 @@ func (s *AppServer) inspectDataset(name string) (map[string]any, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.pythonBin, s.runnerPath, "--inspect", target)
+	cmd := exec.CommandContext(ctx, s.pythonBin, s.activeRunnerPath(), "--inspect", target)
 	configureHiddenCmd(cmd)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
@@ -443,7 +537,8 @@ func (s *AppServer) executePython(code string) ExecResult {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.pythonBin, s.runnerPath, "--exec", scriptPath, s.workspaceDir, runOutDir)
+	cmd := exec.CommandContext(ctx, s.pythonBin, s.activeRunnerPath(), "--exec", scriptPath, s.workspaceDir, runOutDir)
+	cmd.Env = append(os.Environ(), "PYPULSE_HOTPATCH_DIR="+s.hotpatchActiveDir())
 	configureHiddenCmd(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -535,13 +630,14 @@ func (s *AppServer) formatSchemaSummary(datasetNames []string) string {
 func (s *AppServer) buildSystemPrompt(datasetNames []string) string {
 	var sb strings.Builder
 	sb.WriteString("You are PyPulse Analytics AI, an expert offline Python Data Analytics & Scientific Computing coding agent running locally on the user's machine.\n")
-	sb.WriteString("Your job is to write clean, accurate, immediately executable Python 3.12 code using pandas, numpy, matplotlib, scipy, and scikit-learn.\n")
+	sb.WriteString("Your job is to write clean, accurate, immediately executable Python 3.12 code using pandas, numpy, matplotlib, scipy, scikit-learn, and the built-in `utility_analytics` helper.\n")
 	sb.WriteString("Rules:\n")
 	sb.WriteString("1. Put runnable Python code inside a single ```python ... ``` code block whenever data analysis, computation, ML, or visualization is requested.\n")
 	sb.WriteString("2. ALWAYS load selected datasets using the built-in helper `df = load_dataset('<filename>')` so encodings, delimiters, metadata banner rows, and whitespace in column names are handled automatically.\n")
-	sb.WriteString("3. Always call plt.show() when creating matplotlib charts so the sandbox automatically captures and displays them. Use plt.tight_layout() and clear titles/axis labels.\n")
-	sb.WriteString("4. Print concise numeric tables, summary statistics, and key findings to stdout.\n")
-	sb.WriteString("5. NEVER invent column names. Copy column names verbatim from the exact column list below.\n\n")
+	sb.WriteString("3. For utility/smart-meter load-survey files (MSN, Meter time, Kwh, Kvah, Vr/Vy/Vb, Ir/Iy/Ib) or Feeder Master joins, you may call `analyze_load_survey(file_paths=[...], feeder_master_path=..., msn=..., feeder_code=..., use_primary=True, output_dir=OUTPUT_DIR)` from `utility_analytics` — it sorts reverse-chronological timestamps ascending, scales by Mf/i-mf/v-mf, computes Indian TOD/TOU slots (Peak 06-10 & 18-22, Normal 10-18, Off-Peak 22-06), MD, Load Factor, missing-interval & Ir=0 alerts, and exports .xlsx/.json/.png.\n")
+	sb.WriteString("4. Always call plt.show() when creating matplotlib charts so the sandbox automatically captures and displays them. Use plt.tight_layout() and clear titles/axis labels.\n")
+	sb.WriteString("5. Print concise numeric tables, summary statistics, and key findings to stdout.\n")
+	sb.WriteString("6. NEVER invent column names. Copy column names verbatim from the exact column list below.\n\n")
 	sb.WriteString(s.formatSchemaSummary(datasetNames))
 	return sb.String()
 }
@@ -873,7 +969,7 @@ func (s *AppServer) handleDatasets(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			ext := strings.ToLower(filepath.Ext(e.Name()))
-			if ext == ".csv" || ext == ".tsv" || ext == ".json" || ext == ".xlsx" || ext == ".xls" {
+			if ext == ".csv" || ext == ".tsv" || ext == ".json" || ext == ".xlsx" {
 				if info, iErr := e.Info(); iErr == nil {
 					items = append(items, DatasetItem{Name: e.Name(), SizeBytes: info.Size()})
 				}
@@ -1092,9 +1188,20 @@ func (s *AppServer) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sysPrompt := s.buildSystemPrompt(req.SelectedDatasets)
+	activeModelLabel := req.ModelName
+	if activeModelLabel == "" {
+		s.mu.Lock()
+		activeModelLabel = s.activeModel
+		s.mu.Unlock()
+	}
+	thinkingMode := resolveThinkingMode(activeModelLabel, false)
 	convo := make([]ChatMsg, 0, len(req.Messages)+1)
+	if thinkingMode == "fast" {
+		sysPrompt += "\n/no_think\n"
+	}
 	convo = append(convo, ChatMsg{Role: "system", Content: sysPrompt})
 	convo = append(convo, req.Messages...)
+	sendSSE(w, flusher, "meta", map[string]string{"thinkingMode": thinkingMode, "model": activeModelLabel})
 
 	reply, err := s.streamCompletion(r.Context(), endpoint, req.ModelName, convo, temp, func(tok string) {
 		sendSSE(w, flusher, "token", map[string]string{"token": tok})
@@ -1105,7 +1212,7 @@ func (s *AppServer) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	blocks := ExtractPythonBlocks(reply)
-	sendSSE(w, flusher, "assistant_done", map[string]any{"content": reply, "codeBlocks": blocks})
+	sendSSE(w, flusher, "assistant_done", map[string]any{"content": reply, "codeBlocks": blocks, "thinkingMode": thinkingMode})
 
 	if req.AutoRun && len(blocks) > 0 {
 		code := blocks[len(blocks)-1]
@@ -1113,14 +1220,15 @@ func (s *AppServer) handleChat(w http.ResponseWriter, r *http.Request) {
 		sendSSE(w, flusher, "execution", map[string]any{"code": code, "result": execRes, "attempt": 1})
 
 		if req.AutoFix && execRes.ExitCode != 0 {
+			schemaSummary := s.formatSchemaSummary(req.SelectedDatasets)
 			for attempt := 2; attempt <= 3 && execRes.ExitCode != 0; attempt++ {
 				sendSSE(w, flusher, "fix_start", map[string]any{"attempt": attempt, "stderr": execRes.Stderr})
-				convo = append(convo, ChatMsg{Role: "assistant", Content: reply})
+				convo = append(convo, ChatMsg{Role: "assistant", Content: StripThinkingTags(reply)})
 				convo = append(convo, ChatMsg{
 					Role: "user",
 					Content: fmt.Sprintf(
-						"The Python code failed with exit code %d.\nError:\n```\n%s\n```\nFix the bug and provide the complete corrected script in a single ```python ... ``` block.",
-						execRes.ExitCode, execRes.Stderr,
+						"The Python code failed with exit code %d.\nError:\n```\n%s\n```\n%s\nFix the bug (load files via `load_dataset('<filename>')` and use ONLY exact column names shown above) and provide the complete corrected script in a single ```python ... ``` block.",
+						execRes.ExitCode, execRes.Stderr, schemaSummary,
 					),
 				})
 				reply, err = s.streamCompletion(r.Context(), endpoint, req.ModelName, convo, 0.15, func(tok string) {
@@ -1131,7 +1239,7 @@ func (s *AppServer) handleChat(w http.ResponseWriter, r *http.Request) {
 					break
 				}
 				fixBlocks := ExtractPythonBlocks(reply)
-				sendSSE(w, flusher, "assistant_done", map[string]any{"content": reply, "codeBlocks": fixBlocks})
+				sendSSE(w, flusher, "assistant_done", map[string]any{"content": reply, "codeBlocks": fixBlocks, "thinkingMode": thinkingMode})
 				if len(fixBlocks) == 0 {
 					break
 				}
@@ -1171,13 +1279,26 @@ func (s *AppServer) Router() http.Handler {
 	mux.HandleFunc("/api/ota/download", s.handleOTADownload)
 	mux.HandleFunc("/api/ota/cancel", s.handleOTACancel)
 	mux.HandleFunc("/api/ota/apply", s.handleOTAApply)
+	mux.HandleFunc("/api/hotpatch/status", s.handleHotPatchStatus)
+	mux.HandleFunc("/api/hotpatch/check", s.handleHotPatchCheck)
+	mux.HandleFunc("/api/hotpatch/apply", s.handleHotPatchApply)
+	mux.HandleFunc("/api/hotpatch/rollback", s.handleHotPatchRollback)
+	mux.HandleFunc("/api/tou/config", s.handleTOUConfig)
+	mux.HandleFunc("/api/tou/report", s.handleTOUReport)
+	mux.HandleFunc("/api/drive/status", s.handleDriveStatus)
+	mux.HandleFunc("/api/drive/config", s.handleDriveConfig)
+	mux.HandleFunc("/api/drive/auth/start", s.handleDriveAuthStart)
+	mux.HandleFunc("/api/drive/auth/logout", s.handleDriveLogout)
+	mux.HandleFunc("/api/drive/sync-master", s.handleDriveSyncMaster)
+	mux.HandleFunc("/api/drive/search-master", s.handleDriveSearchMaster)
+	mux.HandleFunc("/api/drive/report", s.handleDriveReport)
 
 	// Serve generated PNG charts & outputs safely
 	mux.Handle("/outputs/", http.StripPrefix("/outputs/", http.FileServer(http.Dir(s.outputsDir))))
 	mux.Handle("/workspace/", http.StripPrefix("/workspace/", http.FileServer(http.Dir(s.workspaceDir))))
 
 	webFS, _ := fs.Sub(embeddedAssets, "web")
-	mux.Handle("/", http.FileServer(http.FS(webFS)))
+	mux.Handle("/", s.webOverlayHandler(webFS))
 	return mux
 }
 
@@ -1230,6 +1351,7 @@ func main() {
 		log.Fatalf("Failed to initialize server: %v", err)
 	}
 	srv.startAutoOTACheck()
+	srv.startAutoHotPatchCheck()
 
 	// Auto-load first available .gguf model in models/ in background
 	go func() {
