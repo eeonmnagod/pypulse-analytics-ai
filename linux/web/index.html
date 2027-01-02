@@ -21,16 +21,13 @@
           <span class="dot"></span>
           <span id="engineStatusText">Checking engine...</span>
         </div>
+        <button id="openDriveBtn" class="btn btn-secondary">Google Drive</button>
+        <button id="openTouBtn" class="btn btn-secondary">Load Profile &amp; TOU</button>
         <button id="openModelHubBtn" class="btn btn-primary">Model Hub</button>
         <button id="openOtaBtn" class="btn btn-secondary">Updates <span id="otaBadge" class="badge hidden">New</span></button>
         <button id="shutdownBtn" class="btn btn-ghost" title="Stop local model server and exit">Quit</button>
       </div>
     </header>
-
-    <div id="missingPkgsBanner" class="msg msg-system hidden" style="margin:8px 12px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;border-radius:8px;padding:8px 12px;">
-      <span id="missingPkgsText"></span>
-      <button id="recheckPkgsBtn" class="btn btn-xs btn-secondary">Re-check</button>
-    </div>
 
     <div class="main-grid">
       <aside class="sidebar">
@@ -69,10 +66,10 @@
             <div class="panel-title">Workspace Datasets</div>
             <label class="btn btn-xs btn-secondary upload-btn">
               + Upload
-              <input id="datasetUploadInput" type="file" accept=".csv,.tsv,.json,.xlsx,.xls" hidden />
+              <input id="datasetUploadInput" type="file" accept=".csv,.tsv,.json,.xlsx" hidden />
             </label>
           </div>
-          <div id="datasetDropZone" class="drop-zone">Drop CSV, JSON, or XLSX here</div>
+          <div id="datasetDropZone" class="drop-zone">Drop CSV, TSV, JSON, or XLSX here</div>
           <div id="datasetList" class="dataset-list"></div>
         </section>
 
@@ -80,6 +77,7 @@
           <div class="panel-title">Starter Tasks</div>
           <div class="starter-list">
             <button class="starter-btn" data-prompt="Perform exploratory data analysis on the selected dataset: summarize columns, missing values, distributions, and plot the top 2 insights.">EDA &amp; Summary Charts</button>
+            <button class="starter-btn" data-prompt="Use utility_analytics.analyze_load_survey on the selected load-survey dataset (Indian TOD slots: Peak 06-10 & 18-22, Normal 10-18, Off-Peak 22-06), print MD, Load Factor, TOU breakdown, missing-interval and zero-phase current alerts, and show charts.">Utility Load Profile &amp; TOU</button>
             <button class="starter-btn" data-prompt="Compute correlations across numeric variables, fit a linear regression predicting the key metric, print R^2 and RMSE, and plot actual vs predicted.">Regression &amp; Model Fit</button>
             <button class="starter-btn" data-prompt="Detect statistical anomalies (z-score > 2.5 or IQR outliers), list anomalous rows, and plot the series highlighting anomalies in red.">Outlier &amp; Anomaly Plot</button>
           </div>
@@ -89,8 +87,8 @@
       <main class="chat-pane">
         <div id="chatMessages" class="chat-messages">
           <div class="msg msg-system">
-            <strong>Ready for offline data analytics on Linux.</strong>
-            Select a dataset on the left, load a pre-trained open-weights model in <em>Model Hub</em> (or connect Ollama), and describe your analysis. Generated Python runs locally in your Python 3 <code>numpy</code> / <code>pandas</code> / <code>matplotlib</code> / <code>scikit-learn</code> sandbox.
+            <strong>Ready for offline data &amp; utility analytics.</strong>
+            Select a dataset (or open <em>Google Drive</em> to look up an MSN / Feeder Code), run 1-click <em>Load Profile &amp; TOU</em>, or load a pre-trained open-weights model in <em>Model Hub</em>. Python runs locally in the bundled <code>numpy</code> / <code>pandas</code> / <code>matplotlib</code> / <code>openpyxl</code> / <code>utility_analytics</code> sandbox.
           </div>
         </div>
 
@@ -99,6 +97,7 @@
             <label class="toggle"><input id="autoRunToggle" type="checkbox" checked /> Auto-run code</label>
             <label class="toggle"><input id="autoFixToggle" type="checkbox" checked /> Auto-fix tracebacks</label>
             <button id="newChatBtn" class="btn btn-xs btn-secondary" title="Clear chat history to reset context">New Chat</button>
+            <span id="thinkingModeBadge" class="badge hidden"></span>
             <span id="activeDatasetsBadge" class="muted-note"></span>
           </div>
           <div class="composer-row">
@@ -120,10 +119,9 @@
           </div>
         </div>
 
-        <textarea id="codeEditor" class="code-editor" spellcheck="false">import pandas as pd
-import matplotlib.pyplot as plt
+        <textarea id="codeEditor" class="code-editor" spellcheck="false">import matplotlib.pyplot as plt
 
-df = pd.read_csv("retail_sales.csv")
+df = load_dataset("retail_sales.csv")
 print(df.groupby("region")[["units_sold", "revenue", "profit"]].sum())
 
 ax = df.groupby("month")["revenue"].sum().plot(kind="bar", figsize=(7, 4), title="Monthly Revenue")
@@ -151,13 +149,22 @@ plt.show()
     </div>
   </div>
 
+  <!-- Hot-Patch Reload Toast -->
+  <div id="hotpatchToast" class="hotpatch-toast hidden">
+    <span id="hotpatchToastMsg">Hot-patch ready — reload to apply.</span>
+    <div class="row-gap">
+      <button id="hotpatchReloadBtn" class="btn btn-primary btn-xs">Reload to Apply</button>
+      <button id="hotpatchDismissBtn" class="btn btn-ghost btn-xs">&times;</button>
+    </div>
+  </div>
+
   <!-- Model Hub Modal -->
   <div id="modelHubModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
         <div>
           <h2>Open-Weights Model Hub</h2>
-          <p class="muted-note">Download pre-trained open-weights Qwen2.5-Coder GGUF models from Hugging Face for offline local execution.</p>
+          <p class="muted-note">Preset offline GGUF models: Qwen2.5-Coder, Qwen3 (auto Thinking on 4B+ / Fast on 1.7B), Phi-4-mini, and Gemma 3.</p>
         </div>
         <button id="closeModelHubBtn" class="btn btn-ghost">Close</button>
       </div>
@@ -173,23 +180,159 @@ plt.show()
     </div>
   </div>
 
+  <!-- Load Profile & TOU Modal -->
+  <div id="touModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2>Load Profile &amp; TOU Analyzer</h2>
+          <p class="muted-note">1-click Indian TOD/TOU metrics, MD, Load Factor, missing-interval &amp; zero-phase (Ir=0) alerts, with editable Python code and Excel/JSON/PNG export.</p>
+        </div>
+        <button id="closeTouBtn" class="btn btn-ghost">Close</button>
+      </div>
+      <div class="form-grid-2">
+        <div>
+          <label class="field-label" for="touDatasetSelect">Load Survey File (.xlsx / .csv / .tsv / .json)</label>
+          <select id="touDatasetSelect" class="input"></select>
+        </div>
+        <div>
+          <label class="field-label" for="touMasterSelect">Feeder Master File (for MF / Feeder Code join)</label>
+          <select id="touMasterSelect" class="input"></select>
+        </div>
+        <div>
+          <label class="field-label" for="touMsnFilter">MSN Filter (optional)</label>
+          <input id="touMsnFilter" class="input" type="text" placeholder="e.g. BS12775441" />
+        </div>
+        <div>
+          <label class="field-label" for="touFeederFilter">Feeder Code Filter (optional)</label>
+          <input id="touFeederFilter" class="input" type="text" placeholder="e.g. 7146" />
+        </div>
+        <div>
+          <label class="field-label" for="touDateFrom">From Date (optional)</label>
+          <input id="touDateFrom" class="input" type="date" />
+        </div>
+        <div>
+          <label class="field-label" for="touDateTo">To Date (optional)</label>
+          <input id="touDateTo" class="input" type="date" />
+        </div>
+      </div>
+      <div class="row-gap" style="margin:10px 0;flex-wrap:wrap;">
+        <label class="toggle"><input id="touUsePrimary" type="checkbox" checked /> Primary values (&times; Mf / i-mf / v-mf)</label>
+        <label class="toggle"><input id="touIncludeSecondary" type="checkbox" /> Also include raw secondary columns in .xlsx</label>
+      </div>
+      <div class="panel" style="margin-bottom:10px;">
+        <div class="panel-header-row">
+          <div class="panel-title">TOU / TOD Time Slots (Default: Indian TOD)</div>
+          <div class="row-gap">
+            <button id="addTouSlotBtn" class="btn btn-xs btn-secondary">+ Slot</button>
+            <button id="resetTouSlotsBtn" class="btn btn-xs btn-ghost">Reset Indian TOD</button>
+          </div>
+        </div>
+        <table class="mini-table">
+          <thead><tr><th>Slot</th><th>Start</th><th>End</th><th></th></tr></thead>
+          <tbody id="touSlotsBody"></tbody>
+        </table>
+        <div class="row-gap" style="margin-top:8px;">
+          <button id="saveTouCfgBtn" class="btn btn-secondary btn-xs">Save Slots</button>
+          <span id="touCfgSaved" class="muted-note"></span>
+        </div>
+      </div>
+      <div class="row-gap" style="margin-bottom:10px;">
+        <button id="runTouReportBtn" class="btn btn-primary btn-sm">Run Load Profile &amp; TOU Report</button>
+      </div>
+      <div id="touReportSummary"></div>
+    </div>
+  </div>
+
+  <!-- Google Drive OAuth & MSN/Feeder Code Lookup Modal -->
+  <div id="driveModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2>Google Drive Load Survey Lookup</h2>
+          <p class="muted-note">Sign in with Google OAuth (read-only), index <em>Feeder Master Information</em>, and search 10,000+ load-survey files by MSN or Feeder Code.</p>
+        </div>
+        <button id="closeDriveBtn" class="btn btn-ghost">Close</button>
+      </div>
+      <div class="panel" style="margin-bottom:10px;">
+        <div class="row-between" style="margin-bottom:6px;">
+          <strong>OAuth Connection</strong>
+          <span id="driveAuthBadge" class="badge">Signed out</span>
+        </div>
+        <div id="driveAuthStatusText" class="muted-note" style="margin-bottom:8px;">Configure Desktop OAuth Client ID and sign in.</div>
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="driveClientId">Google Cloud Desktop OAuth Client ID</label>
+            <input id="driveClientId" class="input" type="text" placeholder="123456-abc.apps.googleusercontent.com" />
+          </div>
+          <div>
+            <label class="field-label" for="driveClientSecret">Client Secret <span id="driveSecretHint" class="muted-note">(optional)</span></label>
+            <input id="driveClientSecret" class="input" type="password" placeholder="Leave blank if PKCE-only or already saved" />
+          </div>
+        </div>
+        <label class="field-label" for="driveFolderId">Google Drive Folder ID or URL</label>
+        <input id="driveFolderId" class="input" type="text" placeholder="1Z4ANKI3rslUDfPkbTlgHnLAnjVl8rqoj" />
+        <div class="muted-note" style="margin-top:6px;font-size:11px;">
+          Setup: In Google Cloud Console, enable <strong>Google Drive API</strong> and create an <strong>OAuth 2.0 Client ID (Desktop app)</strong>. No credentials are bundled or committed in this app.
+        </div>
+        <div class="row-gap" style="margin-top:8px;flex-wrap:wrap;">
+          <button id="driveSaveCfgBtn" class="btn btn-secondary btn-sm">Save OAuth Config</button>
+          <button id="driveSignInBtn" class="btn btn-primary btn-sm">Sign in with Google</button>
+          <button id="driveSignOutBtn" class="btn btn-ghost btn-sm hidden">Sign out</button>
+          <span id="driveCfgSaved" class="muted-note"></span>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:10px;">
+        <div class="row-between" style="margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+          <strong>Feeder Master Index &amp; Query</strong>
+          <button id="driveSyncMasterBtn" class="btn btn-secondary btn-xs" disabled>Sync Feeder Master</button>
+        </div>
+        <div id="driveMasterInfo" class="muted-note" style="margin-bottom:8px;">No Feeder Master index cached yet.</div>
+        <label class="field-label" for="driveQueryInput">Search by MSN, Feeder Code, Feeder Name, or Substation</label>
+        <input id="driveQueryInput" class="input" type="text" placeholder="e.g. 7146 or BS12775441 or Lawaghogri" />
+        <div id="driveSearchMatches" class="match-list"></div>
+        <div class="form-grid-2" style="margin-top:6px;">
+          <div>
+            <label class="field-label" for="driveDateFrom">From Date (optional)</label>
+            <input id="driveDateFrom" class="input" type="date" />
+          </div>
+          <div>
+            <label class="field-label" for="driveDateTo">To Date (optional)</label>
+            <input id="driveDateTo" class="input" type="date" />
+          </div>
+        </div>
+        <div class="row-gap" style="margin:8px 0;flex-wrap:wrap;">
+          <label class="toggle"><input id="driveUsePrimary" type="checkbox" checked /> Primary values (&times; Mf / i-mf / v-mf)</label>
+          <label class="toggle"><input id="driveIncludeSecondary" type="checkbox" /> Also include raw secondary columns</label>
+        </div>
+        <button id="driveRunReportBtn" class="btn btn-primary btn-sm" disabled>Find Files &amp; Generate Full Feeder Report</button>
+      </div>
+      <div id="driveReportSummary"></div>
+    </div>
+  </div>
+
   <!-- OTA Updates Modal -->
   <div id="otaModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="modal-header">
         <div>
           <h2>GitHub OTA Updates</h2>
-          <p class="muted-note">Check, download (SHA-256 verified), and install updates directly from GitHub.</p>
+          <p class="muted-note">Check, download (SHA-256 verified), and install full binary or lightweight hot-patch updates from GitHub.</p>
         </div>
         <button id="closeOtaBtn" class="btn btn-ghost">Close</button>
       </div>
       <div class="panel" style="margin-bottom:12px;">
         <div class="row-between" style="margin-bottom:6px;">
-          <div><strong>Current Version:</strong> <span id="otaCurVer">v1.1.0</span> (<span id="otaInstallMode">-</span>)</div>
+          <div><strong>Current Version:</strong> <span id="otaCurVer">v1.2.0</span> (<span id="otaInstallMode">-</span>)</div>
           <span id="otaStateBadge" class="badge">idle</span>
         </div>
         <div id="otaStatusMsg" class="muted-note" style="margin-bottom:6px;">Not checked yet.</div>
         <div id="otaLastChecked" class="muted-note" style="font-size:11px;"></div>
+        <div class="row-between" style="margin-top:8px;font-size:12px;">
+          <span id="hotpatchVerInfo" class="muted-note">Baseline embedded</span>
+          <button id="hotpatchRollbackBtn" class="btn btn-xs btn-ghost">Rollback Hot-Patch</button>
+        </div>
         <div id="otaNotesWrap" class="hidden" style="margin-top:8px;">
           <strong style="font-size:12px;">Release Notes:</strong>
           <div id="otaNotesText" class="muted-note" style="white-space:pre-wrap;margin-top:4px;"></div>
@@ -228,5 +371,6 @@ plt.show()
 
   <script src="/app.js"></script>
   <script src="/ota.js"></script>
+  <script src="/utility.js"></script>
 </body>
 </html>

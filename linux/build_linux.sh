@@ -11,6 +11,7 @@ rm -rf staging deb_staging
 mkdir -p staging/engine/llama staging/runtime staging/workspace staging/models staging/outputs ../dist
 cp -f embed_data/*.csv staging/workspace/
 cp -f python_runner.py staging/runtime/python_runner.py
+cp -f utility_analytics.py staging/runtime/utility_analytics.py
 cp -f setup_runtime.sh staging/setup_runtime.sh
 cp -f icon.svg staging/icon.svg
 cp -f pypulse-analytics-ai.desktop staging/pypulse-analytics-ai.desktop
@@ -58,7 +59,7 @@ tar -C staging -czf ../dist/PyPulseAnalyticsAI-Linux-x64.tar.gz \
 ls -lh ../dist/PyPulseAnalyticsAI-Linux-x64.tar.gz
 
 echo "[5/5] Building Debian/Ubuntu .deb package..."
-PKG_VER="1.1.0"
+PKG_VER="1.2.0"
 DEB_DIR="deb_staging"
 mkdir -p "$DEB_DIR/DEBIAN" \
   "$DEB_DIR/opt/pypulse-analytics-ai" \
